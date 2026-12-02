@@ -1,0 +1,65 @@
+{
+	"name": "@awilixify/cache-manager",
+	"version": "0.1.0",
+	"description": "Cache-manager integration and method caching for Awilixify.",
+	"type": "module",
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/awilixify/awilixify.git",
+		"directory": "packages/cache-manager"
+	},
+	"homepage": "https://github.com/awilixify/awilixify/tree/main/packages/cache-manager#readme",
+	"bugs": {
+		"url": "https://github.com/awilixify/awilixify/issues"
+	},
+	"keywords": [
+		"awilixify",
+		"cache-manager",
+		"cache",
+		"dependency-injection",
+		"typescript"
+	],
+	"main": "dist/index.js",
+	"types": "dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js"
+		}
+	},
+	"files": [
+		"dist",
+		"README.md",
+		"LICENSE"
+	],
+	"sideEffects": false,
+	"publishConfig": {
+		"access": "public"
+	},
+	"engines": {
+		"node": ">=22"
+	},
+	"scripts": {
+		"build": "tsc -p tsconfig.build.json",
+		"build:release": "npm run lint && npm run check-types && npm test && npm run build",
+		"check-types": "tsc --noEmit",
+		"lint": "biome check index.ts lib test",
+		"lint:fix": "biome check --write index.ts lib test",
+		"test": "npm run test:runtime && npm run test:types",
+		"test:runtime": "vitest run",
+		"test:types": "tstyche",
+		"prepack": "npm run build:release"
+	},
+	"peerDependencies": {
+		"awilixify": "^3.5.1"
+	},
+	"dependencies": {
+		"cache-manager": "^7.2.9"
+	},
+	"devDependencies": {
+		"awilix": "^13.0.0",
+		"awilixify": "^3.5.1",
+		"keyv": "^5.6.0"
+	}
+}

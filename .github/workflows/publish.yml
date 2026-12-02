@@ -16,6 +16,7 @@ on:
           - emittery
           - config
           - kysely
+          - cache-manager
       version_bump:
         description: Version bump type
         required: true

@@ -15,6 +15,14 @@
 				"config": ["vitest.config.mts"]
 			}
 		},
+		"packages/cache-manager": {
+			"entry": ["index.ts", "test/**/*.test.ts", "test/**/*.tst.ts"],
+			"project": ["lib/**/*.ts", "test/**/*.ts"],
+			"ignoreExportsUsedInFile": true,
+			"vitest": {
+				"config": ["vitest.config.mts"]
+			}
+		},
 		"packages/config": {
 			"entry": ["index.ts", "test/**/*.test.ts", "test/**/*.tst.ts"],
 			"project": ["lib/**/*.ts", "test/**/*.ts"],
