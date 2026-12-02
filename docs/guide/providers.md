@@ -117,8 +117,6 @@ export const ConfigModule = createModule<ConfigModuleDef>({
 Customize Awilix behavior by providing options like `lifetime`:
 
 ```typescript
-import { Lifetime } from "awilix";
-
 type OrderModuleDef = ModuleDef<{
   providers: {
     orderService: OrderService;
@@ -130,13 +128,13 @@ export const OrderModule = createModule<OrderModuleDef>({
   providers: {
     orderService: {
       useClass: OrderService,
-      lifetime: Lifetime.TRANSIENT,
+      lifetime: "TRANSIENT",
     },
   },
   controllers: [
     {
       useClass: OrderController,
-      lifetime: Lifetime.SCOPED,
+      lifetime: "SCOPED",
     },
   ],
 });
@@ -147,7 +145,6 @@ export const OrderModule = createModule<OrderModuleDef>({
 Set `injectInquirer: true` on a transient class provider to inject its immediate consumer as the constructor parameter named `inquirer`:
 
 ```typescript
-import { Lifetime } from "awilix";
 import type { InquirerContext } from "awilixify";
 
 class ContextLogger {
@@ -167,7 +164,7 @@ class CatsService {
 const providers = {
   logger: {
     useClass: ContextLogger,
-    lifetime: Lifetime.TRANSIENT,
+    lifetime: "TRANSIENT" as const,
     injectInquirer: true,
   },
   catsService: CatsService,
@@ -186,7 +183,7 @@ Each class resolver checks the shared flag at resolution time, so previously reg
 
 Instances already constructed before activation are not retroactively instrumented. In `PROXY` mode, this matters if such an instance reads a contextual dependency later through its original cradle. Register the inquirer-aware module before modules that construct those instances during bootstrap.
 
-`injectInquirer` requires `Lifetime.TRANSIENT`. These providers default to `isLeakSafe: true` so singleton consumers can retain them under Awilix strict mode. Other dependencies still undergo normal lifetime checks. A shared logging transport can remain singleton. An explicit `isLeakSafe` option takes precedence.
+`injectInquirer` requires `"TRANSIENT"`. These providers default to `isLeakSafe: true` so singleton consumers can retain them under Awilix strict mode. Other dependencies still undergo normal lifetime checks. A shared logging transport can remain singleton. An explicit `isLeakSafe` option takes precedence.
 
 ### Configuring Provider Options
 
@@ -199,31 +196,31 @@ Provider options (like `lifetime`, `injector`, etc.) can be configured at three 
 ```typescript
 // 1. DiContext level - applies to everything
 DIContext.create(AppModule, {
-  providerOptions: { lifetime: Lifetime.SINGLETON }, // default for all
+  providerOptions: { lifetime: "SINGLETON" }, // default for all
 });
 
 // 2. Module level - overrides DiContext defaults
 export const OrderModule = createModule<OrderModuleDef>({
   name: "OrderModule",
-  providerOptions: { lifetime: Lifetime.SCOPED }, // overrides DiContext
+  providerOptions: { lifetime: "SCOPED" }, // overrides DiContext
   providers: {
     orderService: OrderService, // uses SCOPED from module
     cacheService: {
       useClass: CacheService,
-      lifetime: Lifetime.SINGLETON, // overrides module (highest priority)
+      lifetime: "SINGLETON", // overrides module (highest priority)
     },
   },
   controllers: [
     {
       useClass: OrderController,
-      lifetime: Lifetime.SINGLETON, // overrides module
+      lifetime: "SINGLETON", // overrides module
     },
   ],
 });
 ```
 
 > [!NOTE]
-> **Default Lifetime:** All providers use `Lifetime.SINGLETON` by default, and it's recommended to keep it unless other behavior is needed.
+> **Default Lifetime:** All providers use `"SINGLETON"` by default, and it's recommended to keep it unless other behavior is needed.
 
 > [!WARNING]
 > **Strict Mode:** Awilix strict mode is enabled by default, which prevents lifetime mismatches. A consumer (like a controller) cannot have a shorter lifetime than the providers it depends on. For example, a `SCOPED` controller cannot inject a `TRANSIENT` provider.
@@ -260,7 +257,7 @@ export const UserModule = createModule<UserModuleDef>({
   controllers: [
     {
       useClass: UserController,
-      lifetime: Lifetime.SCOPED, // Each request gets new instance
+      lifetime: "SCOPED", // Each request gets new instance
     },
   ],
 });

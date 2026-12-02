@@ -37,8 +37,8 @@
 		"test:types": "tstyche",
 		"test:types:watch": "tstyche --watch"
 	},
-	"peerDependencies": {
-		"awilix": ">=9.0.0"
+	"dependencies": {
+		"awilix": "^14.0.1"
 	},
 	"type": "module",
 	"repository": {

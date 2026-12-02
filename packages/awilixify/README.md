@@ -30,13 +30,13 @@ Transport-agnostic, type-safe, modular DI and CQRS framework on top of [Awilix](
 ## Installation
 
 ```bash
-npm install awilixify awilix
+npm install awilixify
 ```
 
 ```bash
-yarn add awilixify awilix
+yarn add awilixify
 ```
 
 ```bash
-pnpm add awilixify awilix
+pnpm add awilixify
 ```

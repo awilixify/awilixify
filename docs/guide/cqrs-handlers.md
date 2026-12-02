@@ -64,8 +64,6 @@ Handlers are resolved through the same DI container as providers and controllers
 That means DI options (like `lifetime`) are also valid for handlers:
 
 ```typescript
-import { Lifetime } from "awilix";
-
 export const UserModule = createModule<UserModuleDef>({
   name: "UserModule",
   providers: {
@@ -74,7 +72,7 @@ export const UserModule = createModule<UserModuleDef>({
   queryHandlers: [
     {
       useClass: GetUserQueryHandler,
-      lifetime: Lifetime.SCOPED,
+      lifetime: "SCOPED",
     },
   ],
 });
