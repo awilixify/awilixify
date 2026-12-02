@@ -19,6 +19,7 @@ on:
           - cache-manager
           - bullmq
           - toad-scheduler
+          - fastify
       version_bump:
         description: Version bump type
         required: true

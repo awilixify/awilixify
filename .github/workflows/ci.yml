@@ -45,6 +45,10 @@ jobs:
             node-version: 22.x
           - package: toad-scheduler
             node-version: 24.x
+          - package: fastify
+            node-version: 22.x
+          - package: fastify
+            node-version: 24.x
     env:
       PACKAGE_DIR: packages/${{ matrix.package }}
       RABBITMQ_URL: ${{ matrix.package == 'microservices' && 'amqp://test:test@localhost:5672/awilixify-test' || '' }}
@@ -84,6 +88,7 @@ jobs:
           npm --prefix packages/cache-manager ci
           npm --prefix packages/bullmq ci
           npm --prefix packages/toad-scheduler ci
+          npm --prefix packages/fastify ci
       - name: Audit dependencies
         run: |
           npm audit --audit-level=high

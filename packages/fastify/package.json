@@ -1,0 +1,72 @@
+{
+	"name": "@awilixify/fastify",
+	"version": "0.1.1",
+	"description": "Fastify HTTP controllers with configurable request handling for Awilixify.",
+	"type": "module",
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/awilixify/awilixify.git",
+		"directory": "packages/fastify"
+	},
+	"main": "dist/index.js",
+	"types": "dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js"
+		},
+		"./typebox": {
+			"types": "./dist/lib/typebox/index.d.ts",
+			"import": "./dist/lib/typebox/index.js"
+		}
+	},
+	"files": [
+		"dist",
+		"README.md",
+		"LICENSE"
+	],
+	"sideEffects": false,
+	"publishConfig": {
+		"access": "public"
+	},
+	"engines": {
+		"node": ">=22"
+	},
+	"scripts": {
+		"build": "tsc -p tsconfig.build.json",
+		"build:watch": "tsc -p tsconfig.build.json --watch",
+		"build:release": "npm run lint && npm run check-types && npm test && npm run build",
+		"check-types": "tsc --noEmit",
+		"lint": "biome check index.ts lib test",
+		"lint:fix": "biome check --write index.ts lib test",
+		"test": "npm run test:runtime && npm run test:types",
+		"test:runtime": "vitest run",
+		"test:types": "tstyche",
+		"test:watch": "vitest",
+		"prepack": "npm run build:release"
+	},
+	"peerDependencies": {
+		"awilixify": "^3.4.0",
+		"fastify": "^5.0.0",
+		"@sinclair/typebox": "^0.34.15"
+	},
+	"devDependencies": {
+		"awilix": "^13.0.0",
+		"awilixify": "^3.4.0",
+		"fastify": "^5.8.2",
+		"@sinclair/typebox": "^0.34.15"
+	},
+	"keywords": [
+		"awilixify",
+		"fastify",
+		"http",
+		"dependency-injection",
+		"typescript"
+	],
+	"peerDependenciesMeta": {
+		"@sinclair/typebox": {
+			"optional": true
+		}
+	}
+}
