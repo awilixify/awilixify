@@ -15,6 +15,14 @@
 				"config": ["vitest.config.mts"]
 			}
 		},
+		"packages/emittery": {
+			"entry": ["index.ts", "test/**/*.test.ts", "test/**/*.tst.ts"],
+			"project": ["lib/**/*.ts", "test/**/*.ts"],
+			"ignoreExportsUsedInFile": true,
+			"vitest": {
+				"config": ["vitest.config.mts"]
+			}
+		},
 		"packages/microservices": {
 			"entry": ["index.ts", "lib/rabbitmq/index.ts"],
 			"project": ["lib/**/*.ts"],

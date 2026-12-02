@@ -21,6 +21,10 @@ jobs:
             node-version: 22.x
           - package: microservices
             node-version: 24.x
+          - package: emittery
+            node-version: 22.x
+          - package: emittery
+            node-version: 24.x
     env:
       PACKAGE_DIR: packages/${{ matrix.package }}
       RABBITMQ_URL: ${{ matrix.package == 'microservices' && 'amqp://test:test@localhost:5672/awilixify-test' || '' }}
@@ -54,6 +58,7 @@ jobs:
           npm ci
           npm --prefix packages/awilixify ci
           npm --prefix packages/microservices ci
+          npm --prefix packages/emittery ci
       - name: Audit dependencies
         run: |
           npm audit --audit-level=high
@@ -70,3 +75,6 @@ jobs:
         run: npm --prefix "$PACKAGE_DIR" test
       - name: Build
         run: npm --prefix "$PACKAGE_DIR" run build
+      - name: Check package contents
+        working-directory: ${{ env.PACKAGE_DIR }}
+        run: npm pack --dry-run --ignore-scripts
