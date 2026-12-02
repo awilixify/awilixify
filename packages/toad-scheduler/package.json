@@ -1,6 +1,6 @@
 {
 	"name": "@awilixify/toad-scheduler",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"description": "Cron and interval scheduling for Awilixify with decorators, scoped task registration.",
 	"type": "module",
 	"license": "MIT",
