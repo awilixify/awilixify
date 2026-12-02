@@ -65,6 +65,12 @@ jobs:
             node-version: 22.x
           - package: cli
             node-version: 24.x
+          - package: react
+            node-version: 20.x
+          - package: react
+            node-version: 22.x
+          - package: react
+            node-version: 24.x
     env:
       PACKAGE_DIR: packages/${{ matrix.package }}
       RABBITMQ_URL: ${{ matrix.package == 'microservices' && 'amqp://test:test@localhost:5672/awilixify-test' || '' }}
@@ -108,6 +114,10 @@ jobs:
           npm --prefix packages/pino ci
           npm --prefix packages/devtools ci
           npm --prefix packages/cli ci
+          npm --prefix packages/react ci
+      - name: Build core extension API for React
+        if: matrix.package == 'react'
+        run: npm --prefix packages/awilixify run build
       - name: Audit dependencies
         run: |
           npm audit --audit-level=high
@@ -127,3 +137,14 @@ jobs:
       - name: Check package contents
         working-directory: ${{ env.PACKAGE_DIR }}
         run: npm pack --dry-run --ignore-scripts
+      - name: Setup pnpm for React example
+        if: matrix.package == 'react' && matrix.node-version == '24.x'
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.4
+      - name: Build React example
+        if: matrix.package == 'react' && matrix.node-version == '24.x'
+        working-directory: packages/react/examples/react-tanstack
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build

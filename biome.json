@@ -43,6 +43,19 @@
 					}
 				}
 			}
+		},
+		{
+			"includes": [
+				"packages/react/test/**/*.ts",
+				"packages/react/test/**/*.tsx"
+			],
+			"linter": {
+				"rules": {
+					"correctness": {
+						"noComponentHookFactories": "off"
+					}
+				}
+			}
 		}
 	],
 	"javascript": {

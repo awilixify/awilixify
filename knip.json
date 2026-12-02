@@ -107,6 +107,13 @@
 				"config": ["vitest.config.mts"]
 			}
 		},
+		"packages/react": {
+			"entry": ["test/**/*.tst.ts"],
+			"project": ["src/**/*.ts", "test/**/*.ts", "test/**/*.tsx"],
+			"vitest": {
+				"config": ["vitest.config.mts"]
+			}
+		},
 		"packages/toad-scheduler": {
 			"entry": ["index.ts", "test/**/*.test.ts", "test/**/*.tst.ts"],
 			"project": ["lib/**/*.ts", "test/**/*.ts"],

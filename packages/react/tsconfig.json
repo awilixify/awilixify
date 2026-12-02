@@ -1,0 +1,12 @@
+{
+	"extends": "../../tsconfig.base.json",
+	"compilerOptions": {
+		"outDir": "dist",
+		"rootDir": "src",
+		"strictPropertyInitialization": true,
+		"lib": ["es2022", "dom", "dom.iterable"],
+		"jsx": "react-jsx"
+	},
+	"include": ["src/**/*.ts"],
+	"exclude": ["node_modules", "dist", "test", "examples"]
+}

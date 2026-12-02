@@ -23,6 +23,7 @@ on:
           - pino
           - devtools
           - cli
+          - react
       version_bump:
         description: Version bump type
         required: true
@@ -86,6 +87,11 @@ jobs:
         run: |
           npm ci
           npm --prefix "$PACKAGE_DIR" ci
+      - name: Build core extension API for React
+        if: inputs.package == 'react'
+        run: |
+          npm --prefix packages/awilixify ci
+          npm --prefix packages/awilixify run build
       - name: Audit dependencies
         run: |
           npm audit --audit-level=high
