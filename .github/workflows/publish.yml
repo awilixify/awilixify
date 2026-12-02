@@ -14,6 +14,7 @@ on:
           - awilixify
           - microservices
           - emittery
+          - config
       version_bump:
         description: Version bump type
         required: true

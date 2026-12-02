@@ -15,10 +15,10 @@ For the motivation behind frontend DI, see the
 
 ## Install
 
-`@awilixify/react` uses `awilixify`, `awilix`, and `react` as peer dependencies.
+`@awilixify/react` uses `awilixify` and `react` as peer dependencies.
 
 ```bash
-npm install awilix awilixify @awilixify/react react react-dom
+npm install awilixify @awilixify/react react react-dom
 ```
 
 ## Dependency Surfaces

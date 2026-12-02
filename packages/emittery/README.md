@@ -5,7 +5,7 @@ Module-scoped events for Awilixify, powered by Emittery. Supports typed payloads
 ## Install
 
 ```sh
-npm install @awilixify/emittery awilixify awilix
+npm install @awilixify/emittery awilixify
 ```
 
 ## Usage
