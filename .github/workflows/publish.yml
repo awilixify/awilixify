@@ -15,6 +15,7 @@ on:
           - microservices
           - emittery
           - config
+          - kysely
       version_bump:
         description: Version bump type
         required: true
