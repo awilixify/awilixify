@@ -1,8 +1,19 @@
 {
 	"$schema": "https://unpkg.com/knip/schema.json",
-	"project": ["lib/**/*.ts"],
-	"ignore": ["dist/**"],
-	"vitepress": {
-		"entry": ["docs/.vitepress/config.ts", "docs/.vitepress/theme/index.ts"]
+	"workspaces": {
+		".": {
+			"entry": ["vitest.shared.mts"],
+			"project": ["docs/.vitepress/**/*.ts"],
+			"vitest": false,
+			"vitepress": {
+				"entry": ["docs/.vitepress/config.ts", "docs/.vitepress/theme/index.ts"]
+			}
+		},
+		"packages/awilixify": {
+			"project": ["lib/**/*.ts"],
+			"vitest": {
+				"config": ["vitest.config.mts"]
+			}
+		}
 	}
 }

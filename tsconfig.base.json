@@ -1,6 +1,5 @@
 {
 	"compilerOptions": {
-		"outDir": "dist",
 		"noEmit": true,
 		"declaration": true,
 		"removeComments": true,
@@ -8,7 +7,6 @@
 		"allowSyntheticDefaultImports": true,
 		"target": "es2022",
 		"sourceMap": false,
-		"incremental": true,
 		"strict": true,
 		"allowJs": false,
 		"strictPropertyInitialization": false,
@@ -19,7 +17,5 @@
 		"moduleResolution": "NodeNext",
 		"module": "NodeNext",
 		"noUncheckedIndexedAccess": true
-	},
-	"include": ["index.ts", "lib/**/*.ts", "test/**/*.test.ts"],
-	"exclude": ["node_modules", "dist", "examples"]
+	}
 }

@@ -22,18 +22,22 @@ jobs:
           always-auth: false
           node-version: ${{ matrix.node-version }}
       - name: Install dependencies
-        run: npm install
+        run: |
+          npm ci
+          npm --prefix packages/awilixify ci
       - name: Audit dependencies
-        run: npm audit --audit-level=high
+        run: |
+          npm audit --audit-level=high
+          npm --prefix packages/awilixify audit --audit-level=high
       - name: Run Type checks
-        run: npm run check-types
+        run: npm --prefix packages/awilixify run check-types
       - name: Run Linting
-        run: npm run lint
+        run: npm --prefix packages/awilixify run lint
       - name: Check unused code
         run: npm run check:unused
       - name: Run Type Tests
-        run: npm run test:types
+        run: npm --prefix packages/awilixify run test:types
       - name: Run Tests
-        run: npm run test
+        run: npm --prefix packages/awilixify test
       - name: Build
-        run: npm run build
+        run: npm --prefix packages/awilixify run build

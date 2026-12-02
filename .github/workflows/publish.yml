@@ -6,20 +6,36 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      package:
+        description: Package to publish
+        required: true
+        type: choice
+        options:
+          - awilixify
       version_bump:
-        description: 'Version bump type'
+        description: Version bump type
         required: true
         type: choice
         options:
           - patch
           - minor
           - major
+
+concurrency:
+  group: publish-${{ inputs.package || 'awilixify' }}
+  cancel-in-progress: false
+
 jobs:
   publish:
     if: |
-      github.event_name == 'workflow_dispatch' ||
-      (github.event.pull_request.merged == true && (contains(github.event.pull_request.labels.*.name, 'patch') || contains(github.event.pull_request.labels.*.name, 'minor') || contains(github.event.pull_request.labels.*.name, 'major')))
+      github.ref == 'refs/heads/main' && (
+        github.event_name == 'workflow_dispatch' ||
+        (github.event.pull_request.merged == true && (contains(github.event.pull_request.labels.*.name, 'patch') || contains(github.event.pull_request.labels.*.name, 'minor') || contains(github.event.pull_request.labels.*.name, 'major')))
+      )
     runs-on: ubuntu-latest
+    env:
+      PACKAGE_DIR: packages/${{ inputs.package || 'awilixify' }}
+      PACKAGE_NAME: ${{ inputs.package || 'awilixify' }}
     permissions:
       contents: write
       id-token: write
@@ -27,6 +43,7 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v7
         with:
+          ref: main
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
       - name: Setup Node
@@ -39,41 +56,53 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
       - name: Install dependencies
-        run: npm install
+        run: |
+          npm ci
+          npm --prefix "$PACKAGE_DIR" ci
       - name: Audit dependencies
-        run: npm audit --audit-level=high
+        run: |
+          npm audit --audit-level=high
+          npm --prefix "$PACKAGE_DIR" audit --audit-level=high
       - name: Determine version bump
         id: version
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "bump=${{ inputs.version_bump }}" >> $GITHUB_OUTPUT
+            echo "bump=${{ inputs.version_bump }}" >> "$GITHUB_OUTPUT"
           elif ${{ contains(github.event.pull_request.labels.*.name, 'major') }}; then
-            echo "bump=major" >> $GITHUB_OUTPUT
+            echo "bump=major" >> "$GITHUB_OUTPUT"
           elif ${{ contains(github.event.pull_request.labels.*.name, 'minor') }}; then
-            echo "bump=minor" >> $GITHUB_OUTPUT
+            echo "bump=minor" >> "$GITHUB_OUTPUT"
           else
-            echo "bump=patch" >> $GITHUB_OUTPUT
+            echo "bump=patch" >> "$GITHUB_OUTPUT"
           fi
       - name: Bump version
+        working-directory: ${{ env.PACKAGE_DIR }}
+        run: npm version ${{ steps.version.outputs.bump }} --no-git-tag-version
+      - name: Verify and build
         run: |
-          npm version ${{ steps.version.outputs.bump }} --no-git-tag-version
-          npm run lint:fix
-          git add -A
-          git commit -m "chore: release v$(node -p "require('./package.json').version")"
-          git tag "v$(node -p "require('./package.json').version")"
-          git push
-          git push --tags
-      - name: Build
-        run: npm run build:release
+          npm --prefix "$PACKAGE_DIR" run check-types
+          npm --prefix "$PACKAGE_DIR" run test:types
+          npm --prefix "$PACKAGE_DIR" test
+          npm --prefix "$PACKAGE_DIR" run build:release
+      - name: Commit and tag release
+        run: |
+          version=$(node -p "require('./$PACKAGE_DIR/package.json').version")
+          tag="$PACKAGE_NAME-v$version"
+          git add "$PACKAGE_DIR/package.json" "$PACKAGE_DIR/package-lock.json"
+          git commit -m "chore: release $tag"
+          git tag "$tag"
+          git push origin main "$tag"
       - name: Publish to npm
-        run: npm publish --provenance --access public
+        working-directory: ${{ env.PACKAGE_DIR }}
+        run: npm publish --provenance --access public --ignore-scripts
       - name: Create draft release notes
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          VERSION=$(node -p "require('./package.json').version")
-          gh release create "v$VERSION" \
+          version=$(node -p "require('./$PACKAGE_DIR/package.json').version")
+          tag="$PACKAGE_NAME-v$version"
+          gh release create "$tag" \
             --verify-tag \
-            --title "v$VERSION" \
+            --title "$tag" \
             --generate-notes \
             --draft

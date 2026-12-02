@@ -7,13 +7,13 @@ Example demonstrating Awilixify with Fastify, CQRS, and TypeBox.
 Build Awilixify from the repository root:
 
 ```sh
-pnpm build
+npm --prefix packages/awilixify run build
 ```
 
 Start the example and its infrastructure:
 
 ```sh
-cd examples/fastify-cqrs
+cd packages/awilixify/examples/fastify-cqrs
 docker compose up -d
 pnpm install
 pnpm dev
@@ -25,7 +25,7 @@ API runs separately at `http://127.0.0.1:3221`.
 To develop the DevTools UI, open another terminal:
 
 ```sh
-cd ../../../awilixify-devtools
+cd ../../../../../awilixify-devtools
 pnpm install
 pnpm build:devtools
 pnpm dev

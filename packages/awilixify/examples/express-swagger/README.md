@@ -5,11 +5,11 @@ Examples demonstrating how to use `awilixify` with Express and TypeBox.
 ## Getting Started
 
 ```bash
-# Build the main package first (from root directory)
-npm run build
+# Build core first (from the repository root)
+npm --prefix packages/awilixify run build
 
 # Install dependencies
-cd examples/express-swagger
+cd packages/awilixify/examples/express-swagger
 npm install
 npm run dev
 ```

@@ -6,8 +6,12 @@
 		"strict": true,
 		"baseUrl": "../..",
 		"paths": {
-			"awilixify": ["./index.ts"]
+			"awilixify": ["./packages/awilixify/index.ts"]
 		}
 	},
-	"include": ["../../index.ts", "../../lib/**/*.ts", "../**/*.md"]
+	"include": [
+		"../../packages/awilixify/index.ts",
+		"../../packages/awilixify/lib/**/*.ts",
+		"../**/*.md"
+	]
 }

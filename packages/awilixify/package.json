@@ -1,0 +1,64 @@
+{
+	"name": "awilixify",
+	"description": "Transport-agnostic modular DI and CQRS framework for Awilix with Nest-like module patterns and strict type safety",
+	"main": "dist/index.js",
+	"types": "dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js"
+		},
+		"./http": {
+			"types": "./dist/lib/http/index.d.ts",
+			"import": "./dist/lib/http/index.js"
+		},
+		"./extension-api": {
+			"types": "./dist/lib/extension-api/index.d.ts",
+			"import": "./dist/lib/extension-api/index.js"
+		},
+		"./devtools": {
+			"types": "./dist/lib/devtools/index.d.ts",
+			"import": "./dist/lib/devtools/index.js"
+		}
+	},
+	"version": "3.5.1",
+	"license": "MIT",
+	"scripts": {
+		"build": "tsc -p tsconfig.build.json",
+		"build:watch": "tsc -p tsconfig.build.json --watch",
+		"build:release": "del-cli dist && npm run lint && npm run build",
+		"check-types": "tsc --noEmit",
+		"check:duplicates": "jscpd lib --min-lines 10 --min-tokens 70 --reporters console",
+		"lint:fix": "biome check --write lib test index.ts",
+		"lint": "biome check lib test",
+		"test": "vitest run",
+		"test:watch": "vitest",
+		"test:coverage": "vitest run --coverage",
+		"test:types": "tstyche",
+		"test:types:watch": "tstyche --watch"
+	},
+	"peerDependencies": {
+		"awilix": ">=9.0.0"
+	},
+	"type": "module",
+	"repository": {
+		"type": "git",
+		"url": "git://github.com/awilixify/awilixify.git"
+	},
+	"keywords": [
+		"modular",
+		"dependency-injection",
+		"di",
+		"modularization",
+		"awilix",
+		"cqrs",
+		"mediator"
+	],
+	"homepage": "https://github.com/awilixify/awilixify",
+	"files": [
+		"README.md",
+		"LICENSE",
+		"dist/**/*.js",
+		"dist/**/*.d.ts"
+	]
+}
