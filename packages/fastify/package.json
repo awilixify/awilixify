@@ -1,6 +1,6 @@
 {
 	"name": "@awilixify/fastify",
-	"version": "0.1.1",
+	"version": "0.1.2",
 	"description": "Fastify HTTP controllers with configurable request handling for Awilixify.",
 	"type": "module",
 	"license": "MIT",
