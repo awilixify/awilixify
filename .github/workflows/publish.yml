@@ -20,6 +20,7 @@ on:
           - bullmq
           - toad-scheduler
           - fastify
+          - pino
       version_bump:
         description: Version bump type
         required: true
