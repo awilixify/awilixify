@@ -21,6 +21,7 @@ on:
           - toad-scheduler
           - fastify
           - pino
+          - devtools
       version_bump:
         description: Version bump type
         required: true
@@ -106,7 +107,7 @@ jobs:
       - name: Verify and build
         run: |
           npm --prefix "$PACKAGE_DIR" run check-types
-          npm --prefix "$PACKAGE_DIR" run test:types
+          npm --prefix "$PACKAGE_DIR" run test:types --if-present
           npm --prefix "$PACKAGE_DIR" test
           npm --prefix "$PACKAGE_DIR" run build:release
       - name: Check package contents

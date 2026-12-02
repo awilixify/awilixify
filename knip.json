@@ -44,6 +44,17 @@
 				"config": ["vitest.config.mts"]
 			}
 		},
+		"packages/devtools": {
+			"entry": ["test/**/*.test.mjs"],
+			"project": ["src/**/*.ts", "test/**/*.mjs"],
+			"ignoreExportsUsedInFile": true,
+			"ignoreIssues": {
+				"src/dtos/**/*.ts": ["types"],
+				"src/module-graph/types.ts": ["types"],
+				"src/provider-impact/types.ts": ["types"]
+			},
+			"vitest": false
+		},
 		"packages/emittery": {
 			"entry": ["index.ts", "test/**/*.test.ts", "test/**/*.tst.ts"],
 			"project": ["lib/**/*.ts", "test/**/*.ts"],

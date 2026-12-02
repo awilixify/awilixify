@@ -53,6 +53,12 @@ jobs:
             node-version: 22.x
           - package: pino
             node-version: 24.x
+          - package: devtools
+            node-version: 20.x
+          - package: devtools
+            node-version: 22.x
+          - package: devtools
+            node-version: 24.x
     env:
       PACKAGE_DIR: packages/${{ matrix.package }}
       RABBITMQ_URL: ${{ matrix.package == 'microservices' && 'amqp://test:test@localhost:5672/awilixify-test' || '' }}
@@ -94,6 +100,7 @@ jobs:
           npm --prefix packages/toad-scheduler ci
           npm --prefix packages/fastify ci
           npm --prefix packages/pino ci
+          npm --prefix packages/devtools ci
       - name: Audit dependencies
         run: |
           npm audit --audit-level=high
@@ -105,7 +112,7 @@ jobs:
       - name: Check unused code
         run: npm run check:unused
       - name: Run Type Tests
-        run: npm --prefix "$PACKAGE_DIR" run test:types
+        run: npm --prefix "$PACKAGE_DIR" run test:types --if-present
       - name: Run Tests
         run: npm --prefix "$PACKAGE_DIR" test
       - name: Build

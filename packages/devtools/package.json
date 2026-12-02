@@ -1,0 +1,62 @@
+{
+	"name": "@awilixify/devtools",
+	"version": "0.2.4",
+	"description": "Developer tools for inspecting Awilixify module graphs, routes, traces, and provider impact.",
+	"keywords": [
+		"awilixify",
+		"awilix",
+		"devtools",
+		"dependency-injection",
+		"di",
+		"module-graph",
+		"provider-impact",
+		"tracing"
+	],
+	"homepage": "https://github.com/awilixify/awilixify/tree/main/packages/devtools#readme",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/awilixify/awilixify.git",
+		"directory": "packages/devtools"
+	},
+	"type": "module",
+	"main": "./dist/devtools.module.js",
+	"types": "./dist/devtools.module.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/devtools.module.d.ts",
+			"import": "./dist/devtools.module.js"
+		}
+	},
+	"files": [
+		"README.md",
+		"dist"
+	],
+	"scripts": {
+		"build": "tsc -p tsconfig.build.json",
+		"build:watch": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
+		"check-types": "tsc --noEmit -p tsconfig.json",
+		"test": "npm run build && node --test test/*.test.mjs",
+		"clean": "del-cli dist",
+		"lint": "biome check src",
+		"lint:fix": "biome check --write src",
+		"build:release": "npm run clean && npm run lint && npm run check-types && npm test"
+	},
+	"dependencies": {
+		"@fastify/cors": "^11.2.0",
+		"@fastify/swagger": "^9.7.0",
+		"@fastify/swagger-ui": "^6.0.0",
+		"@sinclair/typebox": "^0.34.49",
+		"fastify": "^5.2.0",
+		"ts-morph": "^28.0.0"
+	},
+	"peerDependencies": {
+		"awilix": ">=9.0.0",
+		"awilixify": ">=3.2.2"
+	},
+	"devDependencies": {
+		"awilixify": "^3.2.2"
+	},
+	"publishConfig": {
+		"access": "public"
+	}
+}
