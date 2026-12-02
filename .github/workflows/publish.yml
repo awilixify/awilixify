@@ -12,6 +12,7 @@ on:
         type: choice
         options:
           - awilixify
+          - microservices
       version_bump:
         description: Version bump type
         required: true
@@ -36,6 +37,22 @@ jobs:
     env:
       PACKAGE_DIR: packages/${{ inputs.package || 'awilixify' }}
       PACKAGE_NAME: ${{ inputs.package || 'awilixify' }}
+      RABBITMQ_URL: ${{ inputs.package == 'microservices' && 'amqp://test:test@localhost:5672/awilixify-test' || '' }}
+    services:
+      rabbitmq:
+        image: ${{ inputs.package == 'microservices' && 'rabbitmq:4-alpine' || '' }}
+        env:
+          RABBITMQ_DEFAULT_USER: test
+          RABBITMQ_DEFAULT_PASS: test
+          RABBITMQ_DEFAULT_VHOST: awilixify-test
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q check_port_connectivity"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+          --health-start-period 10s
     permissions:
       contents: write
       id-token: write

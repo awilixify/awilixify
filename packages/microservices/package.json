@@ -1,0 +1,75 @@
+{
+	"name": "@awilixify/microservices",
+	"version": "0.1.0",
+	"description": "Typed, module-scoped messaging for Awilixify with transport-specific adapters.",
+	"type": "module",
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/awilixify/awilixify.git",
+		"directory": "packages/microservices"
+	},
+	"main": "dist/index.js",
+	"types": "dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js"
+		},
+		"./rabbitmq": {
+			"types": "./dist/lib/rabbitmq/index.d.ts",
+			"import": "./dist/lib/rabbitmq/index.js"
+		}
+	},
+	"files": [
+		"dist",
+		"README.md",
+		"LICENSE"
+	],
+	"sideEffects": false,
+	"publishConfig": {
+		"access": "public"
+	},
+	"engines": {
+		"node": ">=22"
+	},
+	"scripts": {
+		"build": "tsc -p tsconfig.build.json",
+		"build:release": "npm run lint && npm run check-types && npm test && npm run build",
+		"check-types": "tsc --noEmit",
+		"lint": "biome check index.ts lib test",
+		"lint:fix": "biome check --write index.ts lib test",
+		"test": "npm run test:runtime && npm run test:types",
+		"prepack": "npm run build:release",
+		"test:runtime": "vitest run",
+		"test:rabbitmq": "sh -c 'trap \"docker compose -f test/rabbitmq/compose.yaml down\" EXIT; docker compose -f test/rabbitmq/compose.yaml up -d --wait rabbitmq && RABBITMQ_URL=amqp://test:test@localhost:5673/awilixify-test vitest run test/rabbitmq'",
+		"test:types": "tstyche",
+		"test:watch": "vitest"
+	},
+	"keywords": [
+		"awilixify",
+		"rabbitmq",
+		"amqp",
+		"messaging",
+		"dependency-injection",
+		"typescript"
+	],
+	"peerDependencies": {
+		"awilixify": "^3.5.2",
+		"amqp-connection-manager": "^5.0.0",
+		"amqplib": "^2.0.1"
+	},
+	"peerDependenciesMeta": {
+		"amqp-connection-manager": {
+			"optional": true
+		},
+		"amqplib": {
+			"optional": true
+		}
+	},
+	"devDependencies": {
+		"amqp-connection-manager": "^5.0.0",
+		"amqplib": "^2.0.1",
+		"awilixify": "^3.5.2"
+	}
+}

@@ -10,7 +10,35 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        node-version: [20.x, 22.x, 24.x]
+        include:
+          - package: awilixify
+            node-version: 20.x
+          - package: awilixify
+            node-version: 22.x
+          - package: awilixify
+            node-version: 24.x
+          - package: microservices
+            node-version: 22.x
+          - package: microservices
+            node-version: 24.x
+    env:
+      PACKAGE_DIR: packages/${{ matrix.package }}
+      RABBITMQ_URL: ${{ matrix.package == 'microservices' && 'amqp://test:test@localhost:5672/awilixify-test' || '' }}
+    services:
+      rabbitmq:
+        image: ${{ matrix.package == 'microservices' && 'rabbitmq:4-alpine' || '' }}
+        env:
+          RABBITMQ_DEFAULT_USER: test
+          RABBITMQ_DEFAULT_PASS: test
+          RABBITMQ_DEFAULT_VHOST: awilixify-test
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q check_port_connectivity"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+          --health-start-period 10s
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
@@ -25,19 +53,20 @@ jobs:
         run: |
           npm ci
           npm --prefix packages/awilixify ci
+          npm --prefix packages/microservices ci
       - name: Audit dependencies
         run: |
           npm audit --audit-level=high
-          npm --prefix packages/awilixify audit --audit-level=high
+          npm --prefix "$PACKAGE_DIR" audit --audit-level=high
       - name: Run Type checks
-        run: npm --prefix packages/awilixify run check-types
+        run: npm --prefix "$PACKAGE_DIR" run check-types
       - name: Run Linting
-        run: npm --prefix packages/awilixify run lint
+        run: npm --prefix "$PACKAGE_DIR" run lint
       - name: Check unused code
         run: npm run check:unused
       - name: Run Type Tests
-        run: npm --prefix packages/awilixify run test:types
+        run: npm --prefix "$PACKAGE_DIR" run test:types
       - name: Run Tests
-        run: npm --prefix packages/awilixify test
+        run: npm --prefix "$PACKAGE_DIR" test
       - name: Build
-        run: npm --prefix packages/awilixify run build
+        run: npm --prefix "$PACKAGE_DIR" run build
