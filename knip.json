@@ -67,6 +67,14 @@
 			"vitest": {
 				"config": ["vitest.config.mts"]
 			}
+		},
+		"packages/toad-scheduler": {
+			"entry": ["index.ts", "test/**/*.test.ts", "test/**/*.tst.ts"],
+			"project": ["lib/**/*.ts", "test/**/*.ts"],
+			"ignoreExportsUsedInFile": true,
+			"vitest": {
+				"config": ["vitest.config.mts"]
+			}
 		}
 	}
 }

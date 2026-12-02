@@ -18,6 +18,7 @@ on:
           - kysely
           - cache-manager
           - bullmq
+          - toad-scheduler
       version_bump:
         description: Version bump type
         required: true
