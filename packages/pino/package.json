@@ -1,6 +1,6 @@
 {
 	"name": "@awilixify/pino",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"description": "Native Pino loggers with automatic consumer context for Awilixify.",
 	"type": "module",
 	"license": "MIT",
