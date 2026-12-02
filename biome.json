@@ -31,7 +31,11 @@
 	},
 	"overrides": [
 		{
-			"includes": ["packages/devtools/src/**/*.ts"],
+			"includes": [
+				"packages/cli/src/**/*.ts",
+				"packages/cli/test/**/*.ts",
+				"packages/devtools/src/**/*.ts"
+			],
 			"linter": {
 				"rules": {
 					"complexity": {

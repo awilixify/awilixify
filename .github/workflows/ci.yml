@@ -59,6 +59,12 @@ jobs:
             node-version: 22.x
           - package: devtools
             node-version: 24.x
+          - package: cli
+            node-version: 20.x
+          - package: cli
+            node-version: 22.x
+          - package: cli
+            node-version: 24.x
     env:
       PACKAGE_DIR: packages/${{ matrix.package }}
       RABBITMQ_URL: ${{ matrix.package == 'microservices' && 'amqp://test:test@localhost:5672/awilixify-test' || '' }}
@@ -101,6 +107,7 @@ jobs:
           npm --prefix packages/fastify ci
           npm --prefix packages/pino ci
           npm --prefix packages/devtools ci
+          npm --prefix packages/cli ci
       - name: Audit dependencies
         run: |
           npm audit --audit-level=high

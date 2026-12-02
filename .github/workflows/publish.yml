@@ -22,6 +22,7 @@ on:
           - fastify
           - pino
           - devtools
+          - cli
       version_bump:
         description: Version bump type
         required: true
