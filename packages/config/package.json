@@ -1,6 +1,6 @@
 {
 	"name": "@awilixify/config",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"description": "Typed root and module-scoped configuration for Awilixify, using native Node.js env parsing.",
 	"type": "module",
 	"license": "MIT",
