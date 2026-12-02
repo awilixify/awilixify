@@ -17,6 +17,7 @@ on:
           - config
           - kysely
           - cache-manager
+          - bullmq
       version_bump:
         description: Version bump type
         required: true
