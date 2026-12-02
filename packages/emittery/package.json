@@ -1,6 +1,6 @@
 {
 	"name": "@awilixify/emittery",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"description": "Type-safe, module-scoped events for Awilixify, powered by Emittery.",
 	"type": "module",
 	"license": "MIT",
