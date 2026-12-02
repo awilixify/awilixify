@@ -1,6 +1,6 @@
 {
 	"name": "@awilixify/bullmq",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"description": "Type-safe, module-scoped BullMQ jobs for Awilixify.",
 	"type": "module",
 	"license": "MIT",
