@@ -1,0 +1,10 @@
+{
+	"extends": "../../tsconfig.base.json",
+	"compilerOptions": {
+		"outDir": "dist",
+		"rootDir": "../..",
+		"strictPropertyInitialization": true
+	},
+	"include": ["index.ts", "lib/**/*.ts", "test/**/*.ts", "vitest.config.mts"],
+	"exclude": ["node_modules", "dist"]
+}

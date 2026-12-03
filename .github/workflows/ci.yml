@@ -37,6 +37,10 @@ jobs:
             node-version: 22.x
           - package: cache-manager
             node-version: 24.x
+          - package: distributed-lock
+            node-version: 22.x
+          - package: distributed-lock
+            node-version: 24.x
           - package: bullmq
             node-version: 22.x
           - package: bullmq
@@ -74,7 +78,17 @@ jobs:
     env:
       PACKAGE_DIR: packages/${{ matrix.package }}
       RABBITMQ_URL: ${{ matrix.package == 'microservices' && 'amqp://test:test@localhost:5672/awilixify-test' || '' }}
+      LOCK_TEST_REDIS_URL: ${{ matrix.package == 'distributed-lock' && 'redis://localhost:6379' || '' }}
     services:
+      redis:
+        image: ${{ matrix.package == 'distributed-lock' && 'redis:7-alpine' || '' }}
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
       rabbitmq:
         image: ${{ matrix.package == 'microservices' && 'rabbitmq:4-alpine' || '' }}
         env:
@@ -108,6 +122,7 @@ jobs:
           npm --prefix packages/config ci
           npm --prefix packages/kysely ci
           npm --prefix packages/cache-manager ci
+          npm --prefix packages/distributed-lock ci
           npm --prefix packages/bullmq ci
           npm --prefix packages/toad-scheduler ci
           npm --prefix packages/fastify ci

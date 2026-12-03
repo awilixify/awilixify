@@ -17,6 +17,7 @@ on:
           - config
           - kysely
           - cache-manager
+          - distributed-lock
           - bullmq
           - toad-scheduler
           - fastify
