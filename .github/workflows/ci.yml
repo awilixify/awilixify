@@ -139,7 +139,7 @@ jobs:
         run: npm pack --dry-run --ignore-scripts
       - name: Setup pnpm for React example
         if: matrix.package == 'react' && matrix.node-version == '24.x'
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
         with:
           version: 10.34.4
       - name: Build React example
