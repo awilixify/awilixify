@@ -109,6 +109,7 @@ export class DistributedLockService implements BeforeShutdown {
 		}
 
 		let lease: LockLease | undefined;
+		let outcome: { value: T } | { error: unknown };
 
 		try {
 			lockOptions.signal?.throwIfAborted();
@@ -150,13 +151,32 @@ export class DistributedLockService implements BeforeShutdown {
 			execution.signal.throwIfAborted();
 			lease.scheduleRenewal();
 
-			return await this.lockContext.run(execution, () => work(execution));
-		} finally {
-			if (lease) this.leases.delete(lease);
+			outcome = {
+				value: await this.lockContext.run(execution, () => work(execution)),
+			};
+		} catch (error) {
+			outcome = { error };
+		}
 
+		if (lease) this.leases.delete(lease);
+
+		try {
 			await lease?.stop();
 			await this.releaseLock(lockKey, owner, lockOptions.storeTimeoutMs);
+		} catch (cleanupError) {
+			if ("error" in outcome) {
+				throw new AggregateError(
+					[outcome.error, cleanupError],
+					`Lock execution and cleanup failed: ${lockOptions.key}`,
+				);
+			}
+
+			throw cleanupError;
 		}
+
+		if ("error" in outcome) throw outcome.error;
+
+		return outcome.value;
 	}
 
 	private throwIfShuttingDown(): void {

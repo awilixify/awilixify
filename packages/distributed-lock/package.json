@@ -47,6 +47,7 @@
 		"lint:fix": "biome check --write index.ts lib test",
 		"test": "npm run test:runtime && npm run test:types",
 		"test:runtime": "vitest run",
+		"test:redis": "sh -c 'trap \"docker compose -f test/stores/compose.yaml down\" EXIT; docker compose -f test/stores/compose.yaml up -d --wait redis && LOCK_TEST_REDIS_URL=redis://localhost:6380 vitest run test/stores'",
 		"test:types": "tstyche",
 		"prepack": "npm run build:release"
 	},

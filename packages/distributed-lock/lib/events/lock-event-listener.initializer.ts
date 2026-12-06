@@ -1,7 +1,6 @@
 import {
 	Initializer,
 	type InitializerContext,
-	type OnShutdown,
 	resolveDecoratorState,
 } from "awilixify";
 import type { Deps } from "../distributed-lock.module.js";
@@ -10,12 +9,8 @@ import { ON_LOCK_EVENT_METADATA_TOKEN } from "./on-lock-event.decorator.js";
 
 type EventToken = typeof ON_LOCK_EVENT_METADATA_TOKEN;
 
-export class LockEventListenerInitializer
-	extends Initializer<EventToken>
-	implements OnShutdown
-{
+export class LockEventListenerInitializer extends Initializer<EventToken> {
 	readonly token = ON_LOCK_EVENT_METADATA_TOKEN;
-	private readonly unsubscribes = new Set<() => void>();
 
 	constructor(private readonly distributedLock: Deps["distributedLock"]) {
 		super();
@@ -34,20 +29,9 @@ export class LockEventListenerInitializer
 		}
 
 		for (const type of context.metadata) {
-			const unsubscribe = this.distributedLock.events.subscribe(
-				type,
-				async (event) => {
-					await context.invoke(event);
-				},
-			);
-
-			this.unsubscribes.add(unsubscribe);
+			this.distributedLock.events.subscribe(type, async (event) => {
+				await context.invoke(event);
+			});
 		}
-	}
-
-	onShutdown(): void {
-		for (const unsubscribe of this.unsubscribes) unsubscribe();
-
-		this.unsubscribes.clear();
 	}
 }
