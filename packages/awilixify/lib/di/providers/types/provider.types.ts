@@ -6,6 +6,18 @@ export type InquirerContext = object | undefined;
 
 export type DefProviderMap = Record<string, object | string | boolean | number>;
 
+export type RuntimeProviderValue<T> = T extends {
+	useFactory: (...args: any[]) => infer R;
+}
+	? Awaited<R>
+	: T extends { useClass: infer C extends new (...args: any[]) => any }
+		? InstanceType<C>
+		: T extends new (
+					...args: any[]
+				) => infer I
+			? I
+			: T;
+
 type ConstructorProvider<T extends object = object> = Constructor<T>;
 export type PrimitiveProvider = string | number | boolean | symbol | bigint;
 export type FunctionProvider = (...args: any[]) => any;

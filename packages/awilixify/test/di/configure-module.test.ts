@@ -2,6 +2,7 @@ import { Lifetime } from "awilix";
 import { describe, expect, it, vi } from "vitest";
 import {
 	type AnyModule,
+	AsyncDIContext,
 	configureModule,
 	createModule,
 	DIContext,
@@ -11,7 +12,7 @@ import {
 } from "../../index.js";
 import * as ERRORS from "../../lib/di/errors.js";
 
-function fixture(calls: string[]) {
+function configurationFixture(calls: string[]) {
 	class ConfigService {
 		host = "broker:5672";
 		constructor() {
@@ -54,69 +55,344 @@ function fixture(calls: string[]) {
 	return { configModule, messaging, factory };
 }
 
-describe("synchronous configureModule with DIContext", () => {
-	it("rejects configured roots before running their factories", () => {
+function asyncFixture() {
+	const resource = { host: "broker:5672", onInit: vi.fn() };
+	const providerFactory = vi.fn(async () => resource);
+	type Resource = typeof resource;
+
+	class Lifecycle {
+		constructor(private resource: Resource) {}
+		onInit() {
+			this.resource.onInit();
+		}
+	}
+
+	type DependencyDef = ModuleDef<{
+		providers: { resource: typeof resource; lifecycle: Lifecycle };
+		exportKeys: ["resource"];
+	}>;
+	const dependency = createModule<DependencyDef>({
+		name: "Dependency",
+		providers: {
+			resource: { useFactory: async () => providerFactory() },
+			lifecycle: { useClass: Lifecycle, eager: true },
+		},
+		exports: ["resource"],
+	});
+	type MessagingDef = ModuleDef<{
+		providers: { endpoint: string };
+		exportKeys: ["endpoint"];
+	}>;
+	const factory = vi.fn(async ({ host }: typeof resource) =>
+		createModule<MessagingDef>({
+			name: "Messaging",
+			providers: { endpoint: host },
+			exports: ["endpoint"],
+		}),
+	);
+	const configured = configureModule({
+		imports: [dependency],
+		inject: ["resource"],
+		useFactory: factory,
+	});
+
+	return { resource, dependency, configured, factory, providerFactory };
+}
+
+class Connection {
+	constructor(public host: string) {}
+}
+
+describe.each([
+	{
+		name: "sync",
+		Context: DIContext,
+		createResource: (connection: Connection) => connection,
+	},
+	{
+		name: "async",
+		Context: AsyncDIContext,
+		createResource: async (connection: Connection) => connection,
+	},
+])("configureModule shared behavior, $name", ({ Context, createResource }) => {
+	const create = (...args: Parameters<typeof DIContext.create>) =>
+		Promise.resolve().then(() => Context.create(...args));
+
+	it.each([false, true])(
+		"keeps local providers private and manages their lifecycle, global: %s",
+		async (global) => {
+			const onInit = vi.fn();
+			const onShutdown = vi.fn();
+			const dispose = vi.fn();
+			class Config {
+				constructor(public host: string) {}
+				onInit() {
+					onInit();
+				}
+				onShutdown() {
+					onShutdown();
+				}
+			}
+			const factory = vi.fn((config: Config, enabled: boolean) => ({
+				name: "Configured",
+				providers: { endpoint: enabled ? "disabled" : config.host },
+				exports: ["endpoint"],
+			}));
+
+			const configured = configureModule({
+				providers: {
+					host: "broker:5672",
+					enabled: false,
+					config: { useClass: Config, eager: true, dispose },
+				},
+				inject: ["config", "enabled"],
+				useFactory: factory,
+			});
+
+			const context = await create(
+				{ name: "App", imports: global ? [] : [configured] },
+				{ globalModules: global ? [configured] : [] },
+			);
+
+			try {
+				expect(context.scope.resolve("endpoint")).toBe("broker:5672");
+
+				for (const key of ["host", "enabled", "config"]) {
+					expect(context.scope.hasRegistration(key)).toBe(false);
+				}
+
+				const config = factory.mock.calls[0]?.[0];
+				expect(factory).toHaveBeenCalledExactlyOnceWith(
+					expect.any(Config),
+					false,
+				);
+
+				expect(onInit).not.toHaveBeenCalled();
+				expect(dispose).not.toHaveBeenCalled();
+
+				await context.init();
+
+				expect(onInit).toHaveBeenCalledOnce();
+				await context.close();
+				expect(onShutdown).toHaveBeenCalledOnce();
+				expect(dispose).toHaveBeenCalledExactlyOnceWith(config);
+			} finally {
+				await context.close();
+			}
+		},
+	);
+
+	it("injects imported exports through a local provider into the module factory", async () => {
+		type SourceDef = ModuleDef<{
+			providers: { connection: Connection };
+			exportKeys: ["connection"];
+		}>;
+		const source = createModule<SourceDef>({
+			name: "Source",
+			providers: { connection: new Connection("broker:5672") },
+			exports: ["connection"],
+		});
+
+		const configured = configureModule({
+			imports: [source],
+			providers: {
+				resource: { inject: ["connection"], useFactory: createResource },
+			},
+			inject: ["resource"],
+			useFactory: (resource) => ({
+				name: "Configured",
+				providers: { endpoint: resource.host },
+				exports: ["endpoint"],
+			}),
+		});
+
+		const context = await create({ name: "App", imports: [configured] });
+
+		try {
+			expect(context.scope.resolve("endpoint")).toBe("broker:5672");
+		} finally {
+			await context.close();
+		}
+	});
+
+	it("validates local dependencies before running the module factory", async () => {
+		const factory = vi.fn(() => ({ name: "Configured" }));
+		const providers: NonNullable<AnyModule["providers"]> = {
+			resource: { inject: ["missing"], useFactory: () => ({}) },
+		};
+		const configured = configureModule({
+			providers,
+			inject: [],
+			useFactory: factory,
+		});
+		await expect(
+			create({ name: "App", imports: [configured] }),
+		).rejects.toThrow(ERRORS.DependencyNotFoundError);
+		expect(factory).not.toHaveBeenCalled();
+	});
+
+	it.each([false, true])(
+		"makes ordinary globals available to configuration imports, configured first: %s",
+		async (configuredFirst) => {
+			const settings = {
+				name: "Settings",
+				providers: { host: "broker:5672" },
+				exports: ["host"],
+			};
+			type ConnectionDef = ModuleDef<{
+				providers: { connection: Connection; resource: Connection };
+				exportKeys: ["resource"];
+			}>;
+			const connections = createModule<ConnectionDef>({
+				name: "Connections",
+				providers: {
+					connection: Connection,
+					resource: { inject: ["connection"], useFactory: createResource },
+				},
+				exports: ["resource"],
+			});
+			const configured = configureModule({
+				imports: [connections],
+				inject: ["resource"],
+				useFactory: ({ host }) => ({
+					name: "Messaging",
+					providers: { endpoint: host },
+					exports: ["endpoint"],
+				}),
+			});
+			const context = await create(
+				{ name: "App" },
+				{
+					globalModules: configuredFirst
+						? [configured, settings]
+						: [settings, configured],
+				},
+			);
+			try {
+				expect(context.scope.resolve("endpoint")).toBe("broker:5672");
+			} finally {
+				await context.close();
+			}
+		},
+	);
+
+	it.each([false, true])(
+		"rejects configuration cycles, global: %s",
+		async (global) => {
+			const dependency: AnyModule = {
+				name: "Dependency",
+				imports: [forwardRef(() => configured)],
+			};
+			const configured = configureModule({
+				imports: [dependency],
+				inject: [],
+				useFactory: () => ({ name: "Configured" }),
+			});
+			await expect(
+				create(
+					{ name: "App", imports: global ? [] : [configured] },
+					{ globalModules: global ? [{ name: "Ordinary" }, configured] : [] },
+				),
+			).rejects.toThrow(ERRORS.CircularModuleConfigurationDependencyError);
+		},
+	);
+
+	it("allows ordinary forward-reference cycles in configuration dependencies", async () => {
+		const one: AnyModule = { name: "One" };
+		const two = { name: "Two", imports: [forwardRef(() => one)] };
+		one.imports = [two];
+		const configured = configureModule({
+			imports: [one],
+			inject: [],
+			useFactory: () => ({ name: "Configured" }),
+		});
+		const context = await create({ name: "App", imports: [configured] });
+		await context.close();
+	});
+
+	it("rejects configured globals that import another global", async () => {
+		const ordinary = { name: "Ordinary" };
+		const configured = configureModule({
+			imports: [],
+			inject: [],
+			useFactory: () => ({ name: "Configured", imports: [ordinary] }),
+		});
+		await expect(
+			create(
+				{ name: "App" },
+				{
+					globalModules: [configured, ordinary],
+				},
+			),
+		).rejects.toThrow(ERRORS.GlobalModuleImportsGlobalModuleError);
+	});
+
+	it("rejects duplicate globals before running configuration factories", async () => {
+		const factory = vi.fn(() => ({ name: "Configured" }));
+		const configured = configureModule({
+			imports: [],
+			inject: [],
+			useFactory: factory,
+		});
+		await expect(
+			create(
+				{ name: "App" },
+				{
+					globalModules: [configured, configured],
+				},
+			),
+		).rejects.toThrow(ERRORS.DuplicateModuleImportError);
+		expect(factory).not.toHaveBeenCalled();
+	});
+
+	it("wires configured globals into ordinary modules", async () => {
+		class Consumer {
+			constructor(public answer: number) {}
+		}
+		const global = configureModule({
+			imports: [],
+			inject: [],
+			useFactory: () => ({
+				name: "Global",
+				providers: { answer: 42 },
+				exports: ["answer"],
+			}),
+		});
+		const context = await create(
+			{
+				name: "App",
+				imports: [
+					{
+						name: "Consumer",
+						providers: { consumer: Consumer },
+						exports: ["consumer"],
+					},
+				],
+			},
+			{ globalModules: [global] },
+		);
+		try {
+			expect(context.scope.resolve<Consumer>("consumer").answer).toBe(42);
+			expect(context.scope.resolve("answer")).toBe(42);
+		} finally {
+			await context.close();
+		}
+	});
+
+	it("rejects configured roots before running their factories", async () => {
 		const factory = vi.fn(() => ({ name: "Root" }));
 		const configured = configureModule({
 			imports: [],
 			inject: [],
 			useFactory: factory,
 		});
-		expect(() => DIContext.create(configured)).toThrow(
+		await expect(create(configured)).rejects.toThrow(
 			ERRORS.ConfiguredModuleAsRootError,
 		);
 		expect(factory).not.toHaveBeenCalled();
 	});
 
-	it("propagates constructor validation and factory failures during create", () => {
-		const error = new Error("Invalid environment");
-		const factory = vi.fn(() => ({ name: "Configured" }));
-		class InvalidConfig {
-			constructor() {
-				throw error;
-			}
-		}
-		type ConfigDef = ModuleDef<{
-			providers: { config: InvalidConfig };
-			exportKeys: ["config"];
-		}>;
-		const config = createModule<ConfigDef>({
-			name: "Config",
-			providers: { config: InvalidConfig },
-			exports: ["config"],
-		});
-
-		expect(() =>
-			DIContext.create({
-				name: "App",
-				imports: [
-					configureModule({
-						imports: [config],
-						inject: ["config"],
-						useFactory: factory,
-					}),
-				],
-			}),
-		).toThrow(error);
-		expect(factory).not.toHaveBeenCalled();
-
-		expect(() =>
-			DIContext.create({
-				name: "App",
-				imports: [
-					configureModule({
-						imports: [],
-						inject: [],
-						useFactory: () => {
-							throw error;
-						},
-					}),
-				],
-			}),
-		).toThrow(error);
-	});
-
-	it("validates final module names and exports during create", () => {
+	it("validates final module names and exports during create", async () => {
 		const make = () =>
 			configureModule({
 				imports: [],
@@ -124,9 +400,9 @@ describe("synchronous configureModule with DIContext", () => {
 				useFactory: () => ({ name: "SameName" }),
 			});
 
-		expect(() =>
-			DIContext.create({ name: "App", imports: [make(), make()] }),
-		).toThrow("SameName");
+		await expect(
+			create({ name: "App", imports: [make(), make()] }),
+		).rejects.toThrow("SameName");
 
 		const configured = configureModule({
 			imports: [],
@@ -138,107 +414,58 @@ describe("synchronous configureModule with DIContext", () => {
 			}),
 		});
 
-		expect(() =>
-			DIContext.create({
+		await expect(
+			create({
 				name: "App",
 				imports: [configured],
 				providers: { answer: 1 },
 			}),
-		).toThrow("answer");
+		).rejects.toThrow("answer");
 
-		expect(() =>
-			DIContext.create({ name: "App" }, { globalModules: [make(), make()] }),
-		).toThrow("SameName");
+		await expect(
+			create({ name: "App" }, { globalModules: [make(), make()] }),
+		).rejects.toThrow("SameName");
 	});
 
-	it("rejects configuration cycles but allows ordinary forward-reference cycles", async () => {
-		const dependency: AnyModule = {
-			name: "Dependency",
-			imports: [forwardRef(() => configured)],
-		};
-		const configured = configureModule({
-			imports: [dependency],
-			inject: [],
-			useFactory: () => ({ name: "Configured" }),
-		});
-
-		expect(() =>
-			DIContext.create({ name: "App", imports: [configured] }),
-		).toThrow(ERRORS.CircularModuleConfigurationDependencyError);
-
-		const one: AnyModule = { name: "One" };
-		const two = { name: "Two", imports: [forwardRef(() => one)] };
-		one.imports = [two];
-
-		const context = DIContext.create({
-			name: "App",
-			imports: [
-				configureModule({
-					imports: [one],
-					inject: [],
-					useFactory: () => ({ name: "Configured" }),
-				}),
-			],
-		});
-		await context.close();
-	});
-
-	it("rejects invalid factory results with the descriptor name", () => {
-		const configured = configureModule({
-			imports: [],
-			inject: [],
-			// @ts-expect-error Factories must return a module.
-			useFactory: () => null,
-		});
-
-		expect(() =>
-			DIContext.create({ name: "App", imports: [configured] }),
-		).toThrow(
+	it.each([
+		{
+			name: "missing injection",
+			descriptor: configureModule({
+				imports: [],
+				// @ts-expect-error No imports export this key.
+				inject: ["missing"],
+				useFactory: () => ({ name: "Configured" }),
+			}),
+			error: ERRORS.ModuleConfigurationDependencyNotFoundError,
+		},
+		{
+			name: "invalid result",
+			descriptor: configureModule({
+				imports: [],
+				inject: [],
+				// @ts-expect-error Configuration factories must return a module.
+				useFactory: () => null,
+			}),
+			error: ERRORS.InvalidModuleConfigurationFactoryResultError,
+		},
+	])("rejects $name", async ({ descriptor, error }) => {
+		await expect(
+			create({ name: "App", imports: [descriptor] }),
+		).rejects.toThrow(error);
+		await expect(
+			create({ name: "App", imports: [descriptor] }),
+		).rejects.toThrow(
 			expect.objectContaining({
-				name: "InvalidModuleConfigurationFactoryResultError",
-				message: expect.stringContaining(configured.name),
+				message: expect.stringContaining(descriptor.name),
 			}),
 		);
-
-		expect(() =>
-			DIContext.create({ name: "App", imports: [configured] }),
-		).toThrow(ERRORS.InvalidModuleConfigurationFactoryResultError);
-	});
-
-	it("validates injected exports and rejects async factories at runtime", () => {
-		expect(() =>
-			DIContext.create({
-				name: "App",
-				imports: [
-					configureModule({
-						imports: [],
-						// @ts-expect-error No imports export this key.
-						inject: ["missing"],
-						useFactory: () => ({ name: "Configured" }),
-					}),
-				],
-			}),
-		).toThrow(ERRORS.ModuleConfigurationDependencyNotFoundError);
-
-		expect(() =>
-			DIContext.create({
-				name: "App",
-				imports: [
-					configureModule({
-						imports: [],
-						inject: [],
-						// @ts-expect-error Async configuration is not supported.
-						useFactory: async () => ({ name: "Async" }),
-					}),
-				],
-			}),
-		).toThrow(ERRORS.AsyncModuleConfigurationFactoryError);
 	});
 
 	it("configures during create, shares dependencies, and leaves lifecycle hooks to init", async () => {
 		const calls: string[] = [];
-		const { configModule, messaging, factory } = fixture(calls);
-		const context = DIContext.create({
+		const { configModule, messaging, factory } = configurationFixture(calls);
+
+		const context = await create({
 			name: "App",
 			imports: [configModule, messaging],
 		});
@@ -331,7 +558,7 @@ describe("synchronous configureModule with DIContext", () => {
 				inject: ["resource"],
 				useFactory: factory,
 			});
-			const context = DIContext.create(
+			const context = await create(
 				{ name: "App", imports: global ? [] : [configured] },
 				{ globalModules: global ? [configured] : [] },
 			);
@@ -369,41 +596,6 @@ describe("synchronous configureModule with DIContext", () => {
 		},
 	);
 
-	it("supports nested configuration", async () => {
-		type ValueDef = ModuleDef<{
-			providers: { value: number };
-			exportKeys: ["value"];
-		}>;
-		const inner = configureModule({
-			imports: [],
-			inject: [],
-			useFactory: () =>
-				createModule<ValueDef>({
-					name: "Inner",
-					providers: { value: 42 },
-					exports: ["value"],
-				}),
-		});
-		const context = DIContext.create({
-			name: "App",
-			imports: [
-				configureModule({
-					imports: [inner],
-					inject: ["value"],
-					useFactory: (value) => ({
-						name: "Configured",
-						providers: { answer: value },
-						exports: ["answer"],
-					}),
-				}),
-			],
-		});
-
-		expect(context.name).toBe("App");
-		expect(context.scope.resolve("answer")).toBe(42);
-		await context.close();
-	});
-
 	it("shares a descriptor across importers but not contexts", async () => {
 		const factory = vi.fn(() => ({ name: "Configured" }));
 		const configured = configureModule({
@@ -418,9 +610,9 @@ describe("synchronous configureModule with DIContext", () => {
 				{ name: "Two", imports: [configured] },
 			],
 		};
-		const first = DIContext.create(root);
+		const first = await create(root);
 		expect(factory).toHaveBeenCalledOnce();
-		const second = DIContext.create(root);
+		const second = await create(root);
 		expect(factory).toHaveBeenCalledTimes(2);
 		await first.close();
 		await second.close();
@@ -428,7 +620,7 @@ describe("synchronous configureModule with DIContext", () => {
 
 	it("registers returned module eager providers for normal lifecycle initialization", async () => {
 		const onInit = vi.fn();
-		const context = DIContext.create({
+		const context = await create({
 			name: "App",
 			imports: [
 				configureModule({
@@ -452,7 +644,7 @@ describe("synchronous configureModule with DIContext", () => {
 
 	it("applies overrides to configuration dependencies and returned modules", async () => {
 		const calls: string[] = [];
-		const { configModule } = fixture(calls);
+		const { configModule } = configurationFixture(calls);
 		const replacement = {
 			host: "overridden",
 			onInit: vi.fn(async () => {}),
@@ -468,7 +660,7 @@ describe("synchronous configureModule with DIContext", () => {
 			exports: ["endpoint"],
 		});
 		const factory = vi.fn(() => target);
-		const context = DIContext.create(
+		const context = await create(
 			{
 				name: "App",
 				imports: [
@@ -499,34 +691,356 @@ describe("synchronous configureModule with DIContext", () => {
 		await context.close();
 	});
 
-	it("wires configured globals into ordinary modules", async () => {
-		class Consumer {
-			constructor(public answer: number) {}
-		}
-		const global = configureModule({
+	it("supports nested imports and chained factory results", async () => {
+		type DependencyDef = ModuleDef<{
+			providers: { connection: Connection; resource: Connection };
+			exportKeys: ["resource"];
+		}>;
+		const inner = configureModule({
 			imports: [],
 			inject: [],
-			useFactory: () => ({
-				name: "Global",
-				providers: { answer: 42 },
-				exports: ["answer"],
-			}),
+			useFactory: () =>
+				createModule<DependencyDef>({
+					name: "Inner",
+					providers: {
+						connection: new Connection("broker:5672"),
+						resource: { inject: ["connection"], useFactory: createResource },
+					},
+					exports: ["resource"],
+				}),
 		});
-		const context = DIContext.create(
-			{
+		const outer = configureModule({
+			imports: [inner],
+			inject: ["resource"],
+			useFactory: ({ host }) =>
+				configureModule({
+					imports: [],
+					inject: [],
+					useFactory: () => ({
+						name: "Outer",
+						providers: { endpoint: host },
+						exports: ["endpoint"],
+					}),
+				}),
+		});
+		const context = await create({ name: "App", imports: [outer] });
+		try {
+			expect(context.name).toBe("App");
+			expect(context.scope.resolve("endpoint")).toBe("broker:5672");
+		} finally {
+			await context.close();
+		}
+	});
+
+	it("rejects chained configuration cycles", async () => {
+		const first: AnyModule = configureModule({
+			imports: [],
+			inject: [],
+			useFactory: () => second,
+		});
+		const second: AnyModule = configureModule({
+			imports: [],
+			inject: [],
+			useFactory: () => first,
+		});
+		await expect(create({ name: "App", imports: [first] })).rejects.toThrow(
+			ERRORS.CircularModuleConfigurationDependencyError,
+		);
+	});
+});
+
+describe("synchronous configureModule with DIContext", () => {
+	it("rejects async local providers before running the module factory", () => {
+		const factory = vi.fn(() => ({ name: "Configured" }));
+		const configured = configureModule({
+			providers: { resource: { useFactory: async () => ({ host: "broker" }) } },
+			inject: ["resource"],
+			useFactory: factory,
+		});
+		expect(() =>
+			DIContext.create({ name: "App", imports: [configured] }),
+		).toThrow(ERRORS.AsyncFactoryRequiresAsyncCreateError);
+		expect(factory).not.toHaveBeenCalled();
+	});
+
+	it.each([false, true])(
+		"rejects async factories synchronously, rejecting promise: %s",
+		(rejecting) => {
+			const configured = configureModule({
+				imports: [],
+				inject: [],
+				useFactory: async () => {
+					if (rejecting) throw new Error("Factory failed");
+					return { name: "Configured" };
+				},
+			});
+			expect(() =>
+				DIContext.create({ name: "App", imports: [configured] }),
+			).toThrow(ERRORS.AsyncModuleConfigurationFactoryError);
+		},
+	);
+
+	it("propagates constructor validation and factory failures during create", () => {
+		const error = new Error("Invalid environment");
+		const factory = vi.fn(() => ({ name: "Configured" }));
+		class InvalidConfig {
+			constructor() {
+				throw error;
+			}
+		}
+		type ConfigDef = ModuleDef<{
+			providers: { config: InvalidConfig };
+			exportKeys: ["config"];
+		}>;
+		const config = createModule<ConfigDef>({
+			name: "Config",
+			providers: { config: InvalidConfig },
+			exports: ["config"],
+		});
+
+		expect(() =>
+			DIContext.create({
 				name: "App",
 				imports: [
-					{
-						name: "Consumer",
-						providers: { consumer: Consumer },
-						exports: ["consumer"],
-					},
+					configureModule({
+						imports: [config],
+						inject: ["config"],
+						useFactory: factory,
+					}),
+				],
+			}),
+		).toThrow(error);
+		expect(factory).not.toHaveBeenCalled();
+
+		expect(() =>
+			DIContext.create({
+				name: "App",
+				imports: [
+					configureModule({
+						imports: [],
+						inject: [],
+						useFactory: () => {
+							throw error;
+						},
+					}),
+				],
+			}),
+		).toThrow(error);
+	});
+});
+
+describe("configureModule with AsyncDIContext", () => {
+	it("awaits local async providers and module factories without imports", async () => {
+		const resource = { host: "broker:5672" };
+		const factory = vi.fn(async ({ host }: typeof resource) => ({
+			name: "Configured",
+			providers: { endpoint: host },
+			exports: ["endpoint"],
+		}));
+		const configured = configureModule({
+			providers: { resource: { useFactory: async () => resource } },
+			inject: ["resource"],
+			useFactory: factory,
+		});
+		const context = await AsyncDIContext.create({
+			name: "App",
+			imports: [configured],
+		});
+		try {
+			expect(context.scope.resolve("endpoint")).toBe(resource.host);
+			expect(factory).toHaveBeenCalledExactlyOnceWith(resource);
+		} finally {
+			await context.close();
+		}
+	});
+
+	it("awaits promise-returning factories and chained global configurations", async () => {
+		const { configured, resource, factory } = asyncFixture();
+		const outer = configureModule({
+			imports: [],
+			inject: [],
+			useFactory: () => Promise.resolve(configured),
+		});
+		const context = await AsyncDIContext.create(
+			{ name: "App" },
+			{ globalModules: [outer] },
+		);
+		try {
+			expect(context.scope.resolve("endpoint")).toBe(resource.host);
+			expect(factory).toHaveBeenCalledExactlyOnceWith(resource);
+		} finally {
+			await context.close();
+		}
+	});
+
+	it("propagates async configuration factory failures", async () => {
+		const error = new Error("Factory failed");
+		const configured = configureModule({
+			imports: [],
+			inject: [],
+			useFactory: async () => {
+				throw error;
+			},
+		});
+		await expect(
+			AsyncDIContext.create({ name: "App", imports: [configured] }),
+		).rejects.toThrow(error);
+	});
+
+	it("validates asynchronously returned modules", async () => {
+		const configured = configureModule({
+			imports: [],
+			inject: [],
+			// @ts-expect-error Configuration factories must return a module.
+			useFactory: async () => null,
+		});
+		await expect(
+			AsyncDIContext.create({ name: "App", imports: [configured] }),
+		).rejects.toThrow(ERRORS.InvalidModuleConfigurationFactoryResultError);
+	});
+
+	it("rejects async configuration factory cycles", async () => {
+		const configured: AnyModule = configureModule({
+			imports: [],
+			inject: [],
+			useFactory: async () => configured,
+		});
+		await expect(
+			AsyncDIContext.create({ name: "App", imports: [configured] }),
+		).rejects.toThrow(ERRORS.CircularModuleConfigurationDependencyError);
+	});
+
+	it("awaits configuration dependencies but leaves lifecycle hooks to init", async () => {
+		const { resource, configured, factory } = asyncFixture();
+		const context = await AsyncDIContext.create(
+			Promise.resolve({ name: "App", imports: [Promise.resolve(configured)] }),
+		);
+		try {
+			expect(factory).toHaveBeenCalledExactlyOnceWith(resource);
+			expect(context.scope.resolve("endpoint")).toBe(resource.host);
+			expect(resource.onInit).not.toHaveBeenCalled();
+			await context.init();
+			expect(resource.onInit).toHaveBeenCalledOnce();
+		} finally {
+			await context.close();
+		}
+	});
+
+	it("shares concurrent configuration within a context, not between contexts", async () => {
+		const { configured, factory, providerFactory } = asyncFixture();
+		const root = {
+			name: "App",
+			imports: [
+				{ name: "One", imports: [configured] },
+				{ name: "Two", imports: [configured] },
+			],
+		};
+		const contexts = await Promise.all([
+			AsyncDIContext.create(root),
+			AsyncDIContext.create(root),
+		]);
+		try {
+			expect(factory).toHaveBeenCalledTimes(2);
+			expect(providerFactory).toHaveBeenCalledTimes(2);
+		} finally {
+			await Promise.all(contexts.map((context) => context.close()));
+		}
+	});
+
+	it("awaits overridden configuration dependencies and overrides factory results", async () => {
+		const { dependency, configured, factory } = asyncFixture();
+		const replacement = { host: "override", onInit: vi.fn() };
+		const target = await factory(replacement);
+		factory.mockClear();
+		factory.mockResolvedValue(target);
+
+		const context = await AsyncDIContext.create(
+			{ name: "App", imports: [configured] },
+			{
+				moduleOverrides: [
+					overrideModule(dependency, {
+						providers: { resource: { useFactory: async () => replacement } },
+					}),
+					overrideModule(target, {
+						providers: { endpoint: "overridden result" },
+					}),
 				],
 			},
-			{ globalModules: [global] },
 		);
-		expect(context.scope.resolve<Consumer>("consumer").answer).toBe(42);
-		expect(context.scope.resolve("answer")).toBe(42);
-		await context.close();
+		try {
+			expect(factory).toHaveBeenCalledExactlyOnceWith(replacement);
+			expect(context.scope.resolve("endpoint")).toBe("overridden result");
+		} finally {
+			await context.close();
+		}
+	});
+
+	it("rejects promised configured roots before running factories", async () => {
+		const { configured, factory, providerFactory } = asyncFixture();
+		await expect(
+			AsyncDIContext.create(Promise.resolve(configured)),
+		).rejects.toThrow(ERRORS.ConfiguredModuleAsRootError);
+		expect(factory).not.toHaveBeenCalled();
+		expect(providerFactory).not.toHaveBeenCalled();
+	});
+
+	it("rejects configuration cycles across concurrent imports", async () => {
+		const dependency: AnyModule = {
+			name: "Dependency",
+			imports: [forwardRef(() => configured)],
+		};
+		const configured = configureModule({
+			imports: [dependency],
+			inject: [],
+			useFactory: () => ({ name: "Configured" }),
+		});
+		await expect(
+			AsyncDIContext.create({ name: "App", imports: [dependency, configured] }),
+		).rejects.toThrow(ERRORS.CircularModuleConfigurationDependencyError);
+	});
+
+	it("propagates async dependency failures without running configuration", async () => {
+		const error = new Error("Dependency failed");
+		const factory = vi.fn(() => ({ name: "Configured" }));
+		const configured = configureModule({
+			imports: [
+				{
+					name: "Dependency",
+					providers: {
+						resource: {
+							useFactory: async () => {
+								throw error;
+							},
+						},
+					},
+				},
+			],
+			inject: [],
+			useFactory: factory,
+		});
+		await expect(
+			AsyncDIContext.create({ name: "App", imports: [configured] }),
+		).rejects.toThrow(error);
+		expect(factory).not.toHaveBeenCalled();
+	});
+
+	it("rejects cross-branch configuration waits", async () => {
+		const one: AnyModule = { name: "One" };
+		const two: AnyModule = { name: "Two" };
+		const first = configureModule({
+			imports: [one],
+			inject: [],
+			useFactory: () => ({ name: "First" }),
+		});
+		const second = configureModule({
+			imports: [two],
+			inject: [],
+			useFactory: () => ({ name: "Second" }),
+		});
+		one.imports = [forwardRef(() => second)];
+		two.imports = [forwardRef(() => first)];
+		await expect(
+			AsyncDIContext.create({ name: "App", imports: [first, second] }),
+		).rejects.toThrow(ERRORS.CircularModuleConfigurationDependencyError);
 	});
 });

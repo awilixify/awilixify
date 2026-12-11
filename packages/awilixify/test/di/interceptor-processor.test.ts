@@ -246,6 +246,7 @@ describe("Controller interceptors", () => {
 			const devtools: DevtoolsProcessor = {
 				initialize() {},
 				graphCollector: {
+					addGlobalModules() {},
 					registerModule: () => "graph-1",
 					collectModuleRoutes() {},
 				},

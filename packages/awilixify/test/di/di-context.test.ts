@@ -483,6 +483,7 @@ describe("DIContext", () => {
 				providers: {
 					[AWILIXIFY_DEVTOOLS_PROCESSOR]: {
 						graphCollector: {
+							addGlobalModules: vi.fn(),
 							registerModule: vi.fn(),
 							collectModuleRoutes: vi.fn(),
 						},

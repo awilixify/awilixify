@@ -241,7 +241,10 @@ export class ModuleConfigurationDependencyNotFoundError extends Error {
 
 export class AsyncModuleConfigurationFactoryError extends Error {
 	constructor(moduleName: string) {
-		super(`Module "${moduleName}" configuration factory must be synchronous.`);
+		super(
+			`Module "${moduleName}" has an async configuration factory. ` +
+				`Use AsyncDIContext to await it.`,
+		);
 		this.name = "AsyncModuleConfigurationFactoryError";
 	}
 }

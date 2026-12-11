@@ -69,6 +69,7 @@ export type ModuleDecoratorMetadata = {
 };
 
 export interface GraphCollector {
+	addGlobalModules(modules: readonly InternalModuleLike[]): void;
 	registerModule(input: {
 		module: InternalModuleLike;
 		scope: Awilix.AwilixContainer;

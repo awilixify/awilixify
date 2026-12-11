@@ -1,4 +1,7 @@
 import type * as Awilix from "awilix";
+import * as ERRORS from "../errors.js";
+import { isConfiguredModule } from "../modules/configure-module.js";
+import { ConfiguredModuleResolver } from "../modules/configured-module-resolver.js";
 import type { InternalModuleLike as M } from "../modules/runtime-module.types.js";
 import * as GUARGS from "../type-guards.js";
 import type { ModuleScope } from "./container-context-base.js";
@@ -6,6 +9,16 @@ import type { DiContextOptions } from "./di-context-base.js";
 import { DIContextBase } from "./di-context-base.js";
 
 export class AsyncDIContext extends DIContextBase {
+	private readonly asyncConfiguredModuleResolver = new ConfiguredModuleResolver(
+		async (module) =>
+			(
+				await this.registerModuleWithScopeAsync(
+					module,
+					this.createContainer(module),
+					[],
+				)
+			).scope,
+	);
 	private readonly moduleTreePromiseMap = new WeakMap<
 		M,
 		Promise<ModuleScope>
@@ -25,6 +38,10 @@ export class AsyncDIContext extends DIContextBase {
 	private async bootstrap(module: M | Promise<M>): Promise<ModuleScope> {
 		const rootModule = await module;
 
+		if (isConfiguredModule(rootModule)) {
+			throw new ERRORS.ConfiguredModuleAsRootError(rootModule.name);
+		}
+
 		await this.initializeGlobalModulesAsync(rootModule);
 
 		const moduleTree = await this.registerModuleWithScopeAsync(
@@ -38,28 +55,55 @@ export class AsyncDIContext extends DIContextBase {
 	}
 
 	private async initializeGlobalModulesAsync(rootModule: M): Promise<void> {
-		const globalModuleImports = (
-			await Promise.all(
-				this.globalModules.map(async (module) =>
-					(
-						await this.resolveImportsAsync(module)
-					).map((importedModule) => ({
-						module,
-						importedModule,
-					})),
-				),
-			)
-		).flat();
+		this.moduleGraphEnsurer.ensureUniqueModuleNames(
+			this.globalModules,
+			"globalModules",
+		);
 
+		const ordinary = this.globalModules.filter(
+			(module) => !isConfiguredModule(module),
+		);
+		this.globalModulesWithScope = [];
+		this.attachDevtools(rootModule, ordinary);
+
+		await this.registerGlobalModulesAsync(ordinary);
+
+		const resolved = await Promise.all(
+			this.globalModules
+				.filter(isConfiguredModule)
+				.map((module) =>
+					this.asyncConfiguredModuleResolver.resolveAsync(module),
+				),
+		);
+		if (resolved.length === 0) return;
+
+		this.devtoolsProcessorRef.current?.graphCollector.addGlobalModules(
+			resolved,
+		);
+		await this.registerGlobalModulesAsync(resolved);
+	}
+
+	private async registerGlobalModulesAsync(
+		modules: readonly M[],
+	): Promise<void> {
+		const globalModules = [
+			...this.globalModulesWithScope.map(({ module }) => module),
+			...modules,
+		];
+		const imports = new Map(
+			await Promise.all(
+				globalModules.map(
+					async (module) =>
+						[module, await this.resolveImportsAsync(module)] as const,
+				),
+			),
+		);
 		this.moduleGraphEnsurer.ensureGlobalModulesDoNotImportGlobalModules({
-			globalModules: this.globalModules,
-			globalModuleImports,
+			globalModules,
+			resolveImports: (module) => imports.get(module) ?? [],
 		});
 
-		this.globalModulesWithScope = [];
-		this.attachDevtools(rootModule);
-
-		for (const module of this.globalModules) {
+		for (const module of modules) {
 			const moduleTree = await this.registerModuleWithScopeAsync(
 				module,
 				this.createContainer(module),
@@ -189,15 +233,27 @@ export class AsyncDIContext extends DIContextBase {
 			importedModulesWithScope,
 		);
 		this.moduleTreePromiseMap.delete(m);
+		this.asyncConfiguredModuleResolver.clearAsyncDependencies(m);
 
 		return moduleTree;
 	}
 
 	private async resolveImportsAsync(m: M): Promise<M[]> {
 		return Promise.all(
-			(m.imports || []).map((importItem) =>
-				GUARGS.isForwardRef(importItem) ? importItem.resolve() : importItem,
-			),
+			(m.imports || []).map(async (importItem) => {
+				const imported = await (GUARGS.isForwardRef(importItem)
+					? importItem.resolve()
+					: importItem);
+				this.asyncConfiguredModuleResolver.trackAsyncDependency(m, imported);
+				const resolved =
+					await this.asyncConfiguredModuleResolver.resolveAsync(imported);
+
+				if (resolved !== imported) {
+					this.asyncConfiguredModuleResolver.trackAsyncDependency(m, resolved);
+				}
+
+				return resolved;
+			}),
 		);
 	}
 }

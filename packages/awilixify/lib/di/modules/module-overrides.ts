@@ -8,6 +8,7 @@ import type {
 	DefPreHandlerMap,
 	DefProviderMap,
 	Provider,
+	RuntimeProviderValue,
 } from "../providers/provider.types.js";
 import type { RawValueObject } from "./module.types.js";
 import type { InternalModuleLike } from "./runtime-module.types.js";
@@ -47,18 +48,6 @@ type ModuleDeps<TModule> = TModule extends {
 }
 	? TDeps
 	: Record<string, unknown>;
-
-type RuntimeProviderValue<T> = T extends {
-	useFactory: (...args: any[]) => infer R;
-}
-	? Awaited<R>
-	: T extends { useClass: infer C extends new (...args: any[]) => any }
-		? InstanceType<C>
-		: T extends new (
-					...args: any[]
-				) => infer I
-			? I
-			: T;
 
 // Overrides are checked against the public injectable contract. Private and
 // protected members are implementation details, and separately declared test

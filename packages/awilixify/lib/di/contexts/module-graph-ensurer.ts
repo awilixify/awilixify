@@ -13,10 +13,7 @@ type EnsureImportedModulesUniquenessParams = {
 
 type EnsureGlobalModulesDoNotImportGlobalModulesParams = {
 	globalModules: readonly M[];
-	globalModuleImports: readonly {
-		module: M;
-		importedModule: M;
-	}[];
+	resolveImports: (module: M) => readonly M[];
 };
 
 type EnsureNoProviderNameConflictsParams = {
@@ -86,40 +83,46 @@ export class ModuleGraphEnsurer {
 		resolvedImports,
 		globalModules,
 	}: EnsureImportedModulesUniquenessParams): void {
-		const importedNames = new Set<string>();
-		const imports = [...globalModules, ...resolvedImports];
+		this.ensureUniqueModuleNames(
+			[...globalModules, ...resolvedImports],
+			module.name,
+		);
+	}
 
-		for (const imported of imports) {
-			if (importedNames.has(imported.name)) {
-				throw new ERRORS.DuplicateModuleImportError(module.name, imported.name);
+	ensureUniqueModuleNames(
+		modules: readonly M[],
+		parentModuleName: string,
+	): Set<string> {
+		const names = new Set<string>();
+		for (const module of modules) {
+			if (names.has(module.name)) {
+				throw new ERRORS.DuplicateModuleImportError(
+					parentModuleName,
+					module.name,
+				);
 			}
-
-			importedNames.add(imported.name);
+			names.add(module.name);
 		}
+		return names;
 	}
 
 	ensureGlobalModulesDoNotImportGlobalModules({
 		globalModules,
-		globalModuleImports,
+		resolveImports,
 	}: EnsureGlobalModulesDoNotImportGlobalModulesParams): void {
-		const globalModuleNames = new Set<string>();
+		const globalModuleNames = this.ensureUniqueModuleNames(
+			globalModules,
+			"globalModules",
+		);
 
-		for (const globalModule of globalModules) {
-			if (globalModuleNames.has(globalModule.name)) {
-				throw new ERRORS.DuplicateModuleImportError(
-					"globalModules",
-					globalModule.name,
-				);
-			}
-			globalModuleNames.add(globalModule.name);
-		}
-
-		for (const { module, importedModule } of globalModuleImports) {
-			if (globalModuleNames.has(importedModule.name)) {
-				throw new ERRORS.GlobalModuleImportsGlobalModuleError(
-					module.name,
-					importedModule.name,
-				);
+		for (const module of globalModules) {
+			for (const importedModule of resolveImports(module)) {
+				if (globalModuleNames.has(importedModule.name)) {
+					throw new ERRORS.GlobalModuleImportsGlobalModuleError(
+						module.name,
+						importedModule.name,
+					);
+				}
 			}
 		}
 	}

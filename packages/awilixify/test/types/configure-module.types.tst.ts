@@ -1,5 +1,10 @@
 import { describe, expect, it } from "tstyche";
-import { configureModule, createModule, type ModuleDef } from "../../index.js";
+import {
+	configureModule,
+	createFactoryProvider,
+	createModule,
+	type ModuleDef,
+} from "../../index.js";
 
 class ConfigService {
 	getHost(): string {
@@ -31,6 +36,137 @@ const configModule = createModule<ConfigDef>({
 });
 
 describe("configureModule types", () => {
+	it("infers local class, useClass, and value providers without imports", () => {
+		configureModule({
+			providers: {
+				config: ConfigService,
+				other: { useClass: ConfigService },
+				count: 42,
+			},
+			inject: ["config", "other", "count"],
+			useFactory: (config, other, count) => {
+				expect(config).type.toBe<ConfigService>();
+				expect(other).type.toBe<ConfigService>();
+				expect(count).type.toBe<42>();
+
+				return { name: "Configured" };
+			},
+		});
+	});
+
+	it("infers local factories from imported exports and other local providers", () => {
+		const settingsProvider =
+			createFactoryProvider<
+				ModuleDef<{
+					imports: [typeof configModule];
+					providers: { local: ConfigService };
+				}>
+			>();
+
+		configureModule({
+			imports: [configModule],
+			providers: {
+				local: ConfigService,
+				settings: settingsProvider({
+					inject: ["config", "local"],
+					useFactory: (config, local) => {
+						expect(config).type.toBe<ConfigService>();
+						expect(local).type.toBe<ConfigService>();
+
+						return { host: config.getHost() + local.getHost() };
+					},
+				}),
+			},
+			inject: ["settings", "count"],
+			useFactory: (settings, count) => {
+				expect(settings).type.toBe<{ host: string }>();
+				expect(count).type.toBe<number>();
+
+				return { name: "Configured" };
+			},
+		});
+	});
+
+	it("unwraps async local factory results", () => {
+		const settingsProvider =
+			createFactoryProvider<
+				ModuleDef<{
+					imports: [typeof configModule];
+				}>
+			>();
+
+		configureModule({
+			imports: [configModule],
+			providers: {
+				settings: settingsProvider({
+					inject: ["config"],
+					useFactory: async (config) => {
+						expect(config).type.toBe<ConfigService>();
+
+						return { host: config.getHost() };
+					},
+				}),
+			},
+			inject: ["settings"],
+			useFactory: (settings) => {
+				expect(settings).type.toBe<{ host: string }>();
+
+				return { name: "Configured" };
+			},
+		});
+	});
+
+	it("rejects unknown local injection keys and invalid local factory dependencies", () => {
+		expect(configureModule).type.not.toBeCallableWith({
+			inject: ["missing"],
+			useFactory: () => ({ name: "Configured" }),
+		});
+		expect(configureModule).type.not.toBeCallableWith({
+			providers: { config: ConfigService },
+			inject: ["missing"],
+			useFactory: () => ({ name: "Configured" }),
+		});
+		expect(configureModule).type.not.toBeCallableWith({
+			imports: [configModule],
+			providers: {
+				settings: { inject: ["privateService"], useFactory: () => ({}) },
+			},
+			inject: ["settings"],
+			useFactory: () => ({ name: "Configured" }),
+		});
+		expect(configureModule).type.not.toBeCallableWith({
+			providers: {
+				count: 42,
+				settings: {
+					inject: ["count"],
+					useFactory: (count: string) => ({ count }),
+				},
+			},
+			inject: ["settings"],
+			useFactory: () => ({ name: "Configured" }),
+		});
+	});
+
+	it("keeps local providers out of the returned module's exports", () => {
+		type ResultDef = ModuleDef<{
+			providers: { host: string };
+			exportKeys: ["host"];
+		}>;
+		const configured = configureModule({
+			providers: { config: ConfigService },
+			inject: ["config"],
+			useFactory: (config) =>
+				createModule<ResultDef>({
+					name: "Configured",
+					providers: { host: config.getHost() },
+					exports: ["host"],
+				}),
+		});
+		type Consumer = ModuleDef<{ imports: [typeof configured] }>;
+		expect<Consumer["deps"]["host"]>().type.toBe<string>();
+		expect<Extract<"config", keyof Consumer["deps"]>>().type.toBe<never>();
+	});
+
 	it("infers arguments in injection order", () => {
 		configureModule({
 			imports: [configModule],
@@ -45,20 +181,21 @@ describe("configureModule types", () => {
 	});
 
 	it("rejects private and unknown injection keys", () => {
-		expect(
-			configureModule({
-				imports: [configModule],
-				inject: ["privateService"],
-				useFactory: () => ({ name: "Configured" }),
-			}),
-		).type.toRaiseError();
-		expect(
-			configureModule({
-				imports: [configModule],
-				inject: ["missing"],
-				useFactory: () => ({ name: "Configured" }),
-			}),
-		).type.toRaiseError();
+		expect(configureModule).type.toBeCallableWith({
+			imports: [configModule],
+			inject: ["config", "count"],
+			useFactory: () => ({ name: "Configured" }),
+		});
+		expect(configureModule).type.not.toBeCallableWith({
+			imports: [configModule],
+			inject: ["privateService"],
+			useFactory: () => ({ name: "Configured" }),
+		});
+		expect(configureModule).type.not.toBeCallableWith({
+			imports: [configModule],
+			inject: ["missing"],
+			useFactory: () => ({ name: "Configured" }),
+		});
 	});
 
 	it("preserves factory module exports for consumers and nested configuration", () => {
@@ -129,19 +266,47 @@ describe("configureModule types", () => {
 		});
 	});
 
-	it("rejects async factories", () => {
-		expect(
-			configureModule({
-				imports: [],
-				inject: [],
-				useFactory: async () => ({ name: "Async" }),
-			}),
-		).type.toRaiseError();
+	it("preserves exports and injection types for async factories", () => {
+		type ResultDef = ModuleDef<{
+			providers: { host: string };
+			exportKeys: ["host"];
+		}>;
+		const configured = configureModule({
+			imports: [configModule],
+			inject: ["config"],
+			useFactory: async (config) => {
+				expect(config).type.toBe<ConfigService>();
+
+				return createModule<ResultDef>({
+					name: "Async",
+					providers: { host: config.getHost() },
+					exports: ["host"],
+				});
+			},
+		});
+
+		type Consumer = ModuleDef<{ imports: [typeof configured] }>;
+		expect<Consumer["deps"]["host"]>().type.toBe<string>();
+		configureModule({
+			imports: [configured],
+			inject: ["host"],
+			useFactory: (host) => {
+				expect(host).type.toBe<string>();
+				return { name: "Nested" };
+			},
+		});
 	});
 
 	it("rejects non-module factory results", () => {
-		expect(
-			configureModule({ imports: [], inject: [], useFactory: () => 42 }),
-		).type.toRaiseError();
+		expect(configureModule).type.not.toBeCallableWith({
+			imports: [],
+			inject: [],
+			useFactory: () => 42,
+		});
+		expect(configureModule).type.not.toBeCallableWith({
+			imports: [],
+			inject: [],
+			useFactory: async () => 42,
+		});
 	});
 });

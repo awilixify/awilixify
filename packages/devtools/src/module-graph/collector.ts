@@ -55,6 +55,23 @@ export class ModuleGraphCollector {
 		this.moduleByGraphId.clear();
 	}
 
+	addGlobalModules(globalModules: readonly M[]): void {
+		this.globalModules = [...this.globalModules, ...globalModules];
+
+		for (const module of globalModules) {
+			const id = this.getOrCreateModule(module);
+			const node = this.modules.get(id);
+
+			if (node) node.kind = module === this.rootModule ? "root" : "global";
+		}
+
+		for (const module of this.moduleByGraphId.values()) {
+			for (const globalModule of globalModules) {
+				this.addEdge(module, globalModule, "global");
+			}
+		}
+	}
+
 	registerModule({
 		module,
 		scope,

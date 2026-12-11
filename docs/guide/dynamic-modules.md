@@ -77,10 +77,10 @@ export const AppModule = createModule<AppModuleDef>({
 });
 ```
 
-## Inject configuration with DIContext
+## Inject configuration
 
-`configureModule` runs a synchronous module factory during `DIContext.create()`,
-injecting providers exported by its configuration imports:
+`configureModule` runs a module factory during `DIContext.create()` or
+`AsyncDIContext.create()`, injecting local providers and exports from its configuration imports:
 
 ```typescript
 const MessagingDocsModule = configureModule({
@@ -100,8 +100,9 @@ await context.init();
 ```
 
 Import `configureModule` from `awilixify`. Injection arguments are inferred from
-exported provider keys. Typed modules returned by the factory retain their
-export types for consumers. Factories must return a module synchronously.
+local provider keys and imported exports. Typed modules returned by the factory retain their
+export types for consumers. Factories may return a module or `Promise<Module>`.
+Async factories require `AsyncDIContext`; `DIContext` rejects promise results.
 
 Configuration dependencies are resolved before the factory runs. Their
 constructors have run, but lifecycle hooks have not. Put synchronous environment
@@ -110,7 +111,7 @@ may still use `onInit` for separate startup work; the factory cannot rely on its
 results. Keep `eager: true` if the provider should also be resolved during
 `init()` when nothing requests it earlier.
 
-Scopes are available immediately after `create()`. Returned modules use normal
+Scopes are available after context creation. Returned modules use normal
 registration, validation, overrides, and lifecycle handling, including eager
 providers. Each descriptor runs once per context, even when shared by importers.
 Configuration cycles are rejected.
@@ -118,4 +119,47 @@ Configuration cycles are rejected.
 Configured modules must be imports or global modules, not the root module.
 Keep the root as a plain module that aggregates configured imports.
 
-This helper is supported by `DIContext` only; `AsyncDIContext` is unchanged.
+`AsyncDIContext` awaits async local and imported providers before running
+the factory, then awaits its result. Await `AsyncDIContext.create()` to obtain the
+context. Lifecycle hooks run during `context.init()`, not configuration.
+
+### Local configuration providers
+
+Use `providers` to avoid creating a separate module just for configuration.
+`imports` can be omitted when no imported dependencies are needed:
+
+```typescript
+const messaging = configureModule({
+  providers: { config: ConfigService },
+  inject: ["config"],
+  useFactory: (config) => MessagingModule({ host: config.getHost() }),
+});
+```
+
+Local factory providers can inject imported exports and other local providers:
+
+```typescript
+const messaging = configureModule({
+  imports: [SecretsModule],
+  providers: {
+    config: {
+      inject: ["secrets"],
+      useFactory: (secrets: SecretsService) => ({
+        host: secrets.get("BROKER_HOST"),
+      }),
+    },
+  },
+  inject: ["config"],
+  useFactory: (config) => MessagingModule({ host: config.host }),
+});
+```
+
+As with ordinary module providers, use `createFactoryProvider<Dependencies>()`
+or explicit parameter annotations to type a local provider factory's arguments.
+Arguments to the outer module factory are inferred from the local provider values
+and imported exports.
+
+Local providers are private to the configuration scope. They are not merged into
+the returned module or exported to its consumers. Their scopes remain alive until
+the context closes and use normal lifecycle and disposal handling. Async local
+providers require `AsyncDIContext`.

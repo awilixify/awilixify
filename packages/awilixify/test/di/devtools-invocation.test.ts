@@ -6,6 +6,8 @@ import {
 	type DevtoolsProcessor,
 } from "../../lib/devtools/index.js";
 import { DIContext } from "../../lib/di/contexts/di-context.js";
+import { AsyncDIContext } from "../../lib/di/contexts/di-context-async.js";
+import { configureModule } from "../../lib/di/modules/configure-module.js";
 import { InitializerProcessor } from "../../lib/di/processors/initializer-processor.js";
 import { InterceptorProcessor } from "../../lib/di/processors/interceptor-processor.js";
 import { InquirerResolverFactory } from "../../lib/di/providers/inquirer-resolver-factory.js";
@@ -100,6 +102,56 @@ describe("Devtools invocation", () => {
 			}),
 		);
 	});
+
+	it.each([
+		{ mode: "sync", Context: DIContext },
+		{ mode: "async", Context: AsyncDIContext },
+	])(
+		"passes resolved globals to devtools without rerunning initialization, $mode",
+		async ({ Context }) => {
+			const devtools = createMockDevtoolsProcessor();
+			class Settings {}
+			const ordinary = {
+				name: "Settings",
+				providers: { settings: Settings },
+				exports: ["settings"],
+			};
+			const resolved = {
+				name: "Configured",
+				providers: { answer: 42 },
+				exports: ["answer"],
+			};
+			const configured = configureModule({
+				imports: [],
+				inject: [],
+				useFactory: () => resolved,
+			});
+			const root = { name: "App" };
+			const app = await Context.create(root, {
+				globalModules: [
+					configured,
+					ordinary,
+					{
+						name: "Devtools",
+						providers: { [AWILIXIFY_DEVTOOLS_PROCESSOR]: devtools },
+					},
+				],
+			});
+
+			try {
+				expect(devtools.initialize).toHaveBeenCalledOnce();
+				expect(devtools.initialize).toHaveBeenCalledWith({
+					rootModule: root,
+					globalModules: [ordinary],
+				});
+				expect(devtools.graphCollector.addGlobalModules).toHaveBeenCalledWith([
+					resolved,
+				]);
+			} finally {
+				await app.close();
+			}
+		},
+	);
 
 	it("invokes provider resolver devtools wrapping for provider shapes", () => {
 		const devtools = createMockDevtoolsProcessor();
@@ -307,6 +359,7 @@ function createMockDevtoolsProcessor(): DevtoolsProcessor {
 
 	return {
 		graphCollector: {
+			addGlobalModules: vi.fn(),
 			registerModule: vi.fn(() => "graph-1"),
 			collectModuleRoutes: vi.fn(),
 		},

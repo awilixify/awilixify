@@ -4,6 +4,8 @@ import {
 	type DevtoolsProcessorRef,
 } from "../../devtools/devtools.types.js";
 import * as ERRORS from "../errors.js";
+import { isConfiguredModule } from "../modules/configure-module.js";
+import { ConfiguredModuleResolver } from "../modules/configured-module-resolver.js";
 import type { InternalModuleLike as M } from "../modules/runtime-module.types.js";
 import {
 	type LifecycleMethods,
@@ -67,6 +69,12 @@ export abstract class ContainerContextBase<
 	protected providerResolver: ProviderResolver;
 
 	protected globalModulesWithScope: RegisteredModuleScope[] = [];
+
+	private readonly configuredModuleResolver = new ConfiguredModuleResolver(
+		(module) =>
+			this.registerModuleWithScope(module, this.createContainer(module), [])
+				.scope,
+	);
 
 	protected constructor(
 		options: TOptions,
@@ -277,30 +285,47 @@ export abstract class ContainerContextBase<
 	}
 
 	protected initializeGlobalModules(rootModule: M): void {
-		const globalModuleImports = this.globalModules.flatMap((module) =>
-			this.resolveImports(module).map((importedModule) => ({
-				module,
-				importedModule,
-			})),
+		this.moduleGraphEnsurer.ensureUniqueModuleNames(
+			this.globalModules,
+			"globalModules",
 		);
-		this.moduleGraphEnsurer.ensureGlobalModulesDoNotImportGlobalModules({
-			globalModules: this.globalModules,
-			globalModuleImports,
-		});
+
+		const ordinary = this.globalModules.filter(
+			(module) => !isConfiguredModule(module),
+		);
 
 		this.globalModulesWithScope = [];
-		this.attachDevtools(rootModule);
+		this.attachDevtools(rootModule, ordinary);
+		this.registerGlobalModules(ordinary);
 
-		for (const module of this.globalModules) {
-			const moduleTree = this.registerModuleWithScope(
+		const resolved = this.globalModules
+			.filter(isConfiguredModule)
+			.map((module) => this.configuredModuleResolver.resolve(module));
+
+		if (resolved.length === 0) return;
+
+		this.devtoolsProcessorRef.current?.graphCollector.addGlobalModules(
+			resolved,
+		);
+		this.registerGlobalModules(resolved);
+	}
+
+	private registerGlobalModules(modules: readonly M[]): void {
+		this.moduleGraphEnsurer.ensureGlobalModulesDoNotImportGlobalModules({
+			globalModules: [
+				...this.globalModulesWithScope.map(({ module }) => module),
+				...modules,
+			],
+			resolveImports: (module) => this.resolveImports(module),
+		});
+
+		for (const module of modules) {
+			const moduleScope = this.registerModuleWithScope(
 				module,
 				this.createContainer(module),
 				[],
 			);
-			this.globalModulesWithScope.push({
-				module,
-				moduleScope: moduleTree,
-			});
+			this.globalModulesWithScope.push({ module, moduleScope });
 		}
 	}
 
@@ -397,7 +422,7 @@ export abstract class ContainerContextBase<
 				throw new ERRORS.AsyncModuleRequiresAsyncCreateError(m.name);
 			}
 
-			return resolvedImport;
+			return this.configuredModuleResolver.resolve(resolvedImport);
 		});
 	}
 
@@ -451,7 +476,7 @@ export abstract class ContainerContextBase<
 			.map((el) => this.overridesProcessor.getModuleWithOverrides(el));
 	}
 
-	protected attachDevtools(rootModule: M): void {
+	protected attachDevtools(rootModule: M, globalModules: readonly M[]): void {
 		const module = this.moduleGraphEnsurer.ensureSingleDevtoolsModule(
 			(this.options.globalModules || []).filter((module) =>
 				this.hasDevtoolsProcessorProvider(module),
@@ -471,7 +496,7 @@ export abstract class ContainerContextBase<
 		>(AWILIXIFY_DEVTOOLS_PROCESSOR);
 		this.devtoolsProcessorRef.current.initialize({
 			rootModule,
-			globalModules: this.globalModules,
+			globalModules,
 		});
 	}
 }
