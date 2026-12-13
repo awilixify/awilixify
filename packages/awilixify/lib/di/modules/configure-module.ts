@@ -43,17 +43,27 @@ type ValidateProviderInjections<P, Deps> = {
 
 export type ConfiguredModule<M extends AnyModule> = InternalModuleLike &
 	ImportModule<Definition<M>> & {
-		readonly [configuredModuleSymbolKey]: {
-			imports?: readonly ModuleImport[];
-			providers?: Record<string, AnyProvider>;
-			inject: readonly string[];
-			useFactory: (...args: any[]) => M | Promise<M>;
-		};
-	};
+		readonly [configuredModuleSymbolKey]:
+			| {
+					imports?: readonly ModuleImport[];
+					providers?: Record<string, AnyProvider>;
+					inject: readonly string[];
+					useFactory: (...args: any[]) => M | Promise<M>;
+			  }
+			| {
+					source: ConfiguredModule<AnyModule>;
+					args: readonly unknown[];
+			  };
+	} & (M extends (...args: any[]) => AnyModule ? M : unknown);
 
 let nextId = 0;
 
-/** Creates a module before lifecycle hooks. AsyncDIContext awaits dependencies and the factory. */
+/**
+ * Creates a module before lifecycle hooks. AsyncDIContext awaits dependencies and the factory.
+ * Callable results retain their generic signature; scope calls create deferred,
+ * import-only descriptors. Concrete fields in their return types are not available
+ * on the descriptors at runtime.
+ */
 export function configureModule<
 	const Imports extends readonly ModuleImport[],
 	const Keys extends readonly Extract<
@@ -76,10 +86,26 @@ export function configureModule<
 		}
 	) => M | Promise<M>;
 }): ConfiguredModule<M> {
-	return {
-		name: `ConfiguredModule_${++nextId}`,
-		[configuredModuleSymbolKey]: options,
-	};
+	const descriptor = Object.assign(
+		function createScopedDescriptor(...args: unknown[]) {
+			return {
+				name: `ConfiguredModuleScope_${++nextId}`,
+				[configuredModuleSymbolKey]: {
+					source: descriptor,
+					args,
+				},
+			};
+		},
+		{ [configuredModuleSymbolKey]: options },
+	);
+	Object.defineProperty(descriptor, "name", {
+		value: `ConfiguredModule_${++nextId}`,
+		enumerable: true,
+	});
+
+	// Retain generic call signatures. Scoped results are import-only descriptors,
+	// not concrete modules until the context resolves them.
+	return descriptor as unknown as ConfiguredModule<M>;
 }
 
 export function isConfiguredModule(

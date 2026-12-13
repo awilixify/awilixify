@@ -123,6 +123,38 @@ Keep the root as a plain module that aggregates configured imports.
 the factory, then awaits its result. Await `AsyncDIContext.create()` to obtain the
 context. Lifecycle hooks run during `context.init()`, not configuration.
 
+### Callable module factories
+
+If `useFactory` returns a callable module factory, scope it as usual:
+
+```typescript
+const ConfigModule = configureModule({
+  imports: [SecretsModule],
+  inject: ["secrets"],
+  useFactory: (secrets) => createConfigModuleFactory({
+    validate: (env) => validateConfig({ ...env, ...secrets }),
+  }),
+});
+
+const AuthConfig = ConfigModule({ keys: ["auth"] });
+const context = await AsyncDIContext.create({
+  name: "App",
+  imports: [AuthConfig],
+});
+```
+
+Calls are deferred until context creation. The original factory resolves once per
+context; each scoped descriptor is invoked once and cached. Import `ConfigModule`
+itself for root access. Static configured modules remain non-callable in TypeScript.
+
+Generic inference preserves config-key and Kysely table restrictions. Configuration
+may be async; scope factories must return modules synchronously.
+
+Use scoped descriptors only as imports. Their types describe resolved modules, but
+fields such as `providers` are absent at runtime. Don't inspect, spread, or modify
+them; extend concrete modules inside `useFactory` instead. Custom factory properties
+are not forwarded either.
+
 ### Local configuration providers
 
 Use `providers` to avoid creating a separate module just for configuration.

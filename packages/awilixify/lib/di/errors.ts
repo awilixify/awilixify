@@ -295,3 +295,12 @@ export class MultipleInvokeInitializersPerMethodError extends Error {
 		this.name = "MultipleInvokeInitializersPerMethodError";
 	}
 }
+
+export class ConfiguredModuleNotCallableError extends Error {
+	constructor(moduleName: string) {
+		super(
+			`Configured module "${moduleName}" does not resolve to a callable module factory.`,
+		);
+		this.name = "ConfiguredModuleNotCallableError";
+	}
+}

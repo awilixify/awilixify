@@ -182,6 +182,158 @@ describe.each([
 		},
 	);
 
+	it("defers scope calls and shares one configured factory per context", async () => {
+		const resource = { host: "broker" };
+		const onShutdown = vi.fn();
+		const scopeFactory = vi.fn(
+			(key: string, connection: Connection, root: AnyModule) => ({
+				name: `Scope_${key}`,
+				imports: [root],
+				providers: {
+					value: { useFactory: () => ({ key, resource: connection }) },
+				},
+				exports: ["value"],
+			}),
+		);
+
+		const configureFactory = vi.fn((connection: Connection) => {
+			const factory = Object.assign(
+				function ModuleFactory(key: string): AnyModule {
+					return scopeFactory(key, connection, factory);
+				},
+				{
+					providers: {
+						lifecycle: { useFactory: () => ({ onShutdown }), eager: true },
+					},
+				},
+			);
+			return factory;
+		});
+
+		const configured = configureModule({
+			providers: {
+				connection: resource,
+				resource: {
+					inject: ["connection"],
+					useFactory: createResource,
+					lifetime: "SINGLETON",
+				},
+			},
+			inject: ["resource"],
+			useFactory: configureFactory,
+		});
+
+		const one = configured("one");
+		const two = configured("two");
+
+		expect(configureFactory).not.toHaveBeenCalled();
+		expect(scopeFactory).not.toHaveBeenCalled();
+
+		const root = {
+			name: "App",
+			imports: [
+				configured,
+				{ name: "One", imports: [one] },
+				{ name: "Again", imports: [one] },
+				{ name: "Two", imports: [two] },
+			],
+		};
+
+		const contexts = await Promise.all([create(root), create(root)]);
+
+		try {
+			expect(configureFactory).toHaveBeenCalledTimes(2);
+			expect(configureFactory.mock.calls).toEqual([[resource], [resource]]);
+			expect(scopeFactory).toHaveBeenCalledTimes(4);
+
+			for (const context of contexts) {
+				const first = context.importedScopes.get("One")?.scope.resolve("value");
+				expect(first).toEqual({ key: "one", resource });
+				expect(
+					context.importedScopes.get("Again")?.scope.resolve("value"),
+				).toBe(first);
+				expect(
+					context.importedScopes.get("Two")?.scope.resolve("value"),
+				).toEqual({ key: "two", resource });
+
+				await context.init();
+			}
+		} finally {
+			await Promise.all(contexts.map((context) => context.close()));
+		}
+		expect(onShutdown).toHaveBeenCalledTimes(2);
+	});
+
+	it("rejects scope configuration cycles instead of hanging", async () => {
+		const configured = configureModule({
+			inject: [],
+			useFactory: () => (): AnyModule => scoped,
+		});
+		const scoped = configured();
+		await expect(create({ name: "App", imports: [scoped] })).rejects.toThrow(
+			ERRORS.CircularModuleConfigurationDependencyError,
+		);
+	});
+
+	it("propagates scope factory failures and validates scoped results", async () => {
+		const error = new Error("Invalid scope");
+		const configured = configureModule({
+			inject: [],
+			useFactory:
+				() =>
+				(invalid: boolean): AnyModule => {
+					if (invalid) return null as unknown as AnyModule;
+
+					throw error;
+				},
+		});
+
+		await expect(
+			create({ name: "App", imports: [configured(false)] }),
+		).rejects.toThrow(error);
+		await expect(
+			create({ name: "App", imports: [configured(true)] }),
+		).rejects.toThrow(ERRORS.InvalidModuleConfigurationFactoryResultError);
+	});
+
+	it("scoped descriptors expose providers through DI, not direct field access", async () => {
+		const configured = configureModule({
+			inject: [],
+			useFactory: () =>
+				Object.assign(
+					() => ({
+						name: "Scoped",
+						providers: { answer: 42 },
+						exports: ["answer"],
+					}),
+					{ description: "factory" },
+				),
+		});
+		const scoped = configured();
+		// The retained generic signature describes the resolved module. Only imports
+		// may consume this descriptor; reading concrete fields early is unsupported.
+		expect(scoped.providers).toBeUndefined();
+		expect(configured.description).toBeUndefined();
+		const context = await create({ name: "App", imports: [scoped] });
+		try {
+			expect(context.scope.resolve("answer")).toBe(42);
+		} finally {
+			await context.close();
+		}
+	});
+
+	it("rejects runtime scope calls on non-callable configured modules", async () => {
+		const configured = configureModule({
+			inject: [],
+			useFactory: () => ({ name: "Static" }),
+		});
+		// @ts-expect-error Static configured modules have no public call signature.
+		const scoped = configured({ keys: ["auth"] });
+		await expect(create({ name: "App", imports: [scoped] })).rejects.toThrow(
+			ERRORS.ConfiguredModuleNotCallableError,
+		);
+	});
+
 	it("injects imported exports through a local provider into the module factory", async () => {
 		type SourceDef = ModuleDef<{
 			providers: { connection: Connection };

@@ -36,6 +36,66 @@ const configModule = createModule<ConfigDef>({
 });
 
 describe("configureModule types", () => {
+	it("keeps static configured modules non-callable", () => {
+		const configured = configureModule({
+			inject: [],
+			useFactory: () => ({ name: "Static" }),
+		});
+		expect<
+			Extract<typeof configured, (...args: any[]) => unknown>
+		>().type.toBe<never>();
+	});
+
+	it("preserves generic module definitions and restricted dependencies through imports", () => {
+		const settings = { auth: "secret", port: 3000 };
+		type Settings = typeof settings;
+		type ScopedSettings<Key extends keyof Settings> = {
+			get<K extends Key>(key: K): Settings[K];
+		};
+
+		const configured = configureModule({
+			inject: [],
+			useFactory: async () => {
+				const factory = <const Key extends keyof Settings>(_scope: {
+					keys: readonly Key[];
+				}) => {
+					type Def = ModuleDef<{
+						providers: { config: ScopedSettings<Key> };
+						exportKeys: ["config"];
+					}>;
+
+					return createModule<Def>({
+						name: "Scoped",
+						providers: { config: { get: (key) => settings[key] } },
+						exports: ["config"],
+					});
+				};
+
+				return factory;
+			},
+		});
+
+		const scoped = configured({ keys: ["auth"] });
+		type Consumer = ModuleDef<{ imports: [typeof scoped] }>;
+
+		expect<Consumer["deps"]["config"]>().type.toBe<ScopedSettings<"auth">>();
+		expect<Consumer["deps"]["config"]["get"]>().type.not.toBeCallableWith(
+			"port",
+		);
+		expect(configured).type.not.toBeCallableWith({ keys: ["missing"] });
+
+		configureModule({
+			imports: [scoped],
+			inject: ["config"],
+			useFactory: (config) => {
+				expect(config.get("auth")).type.toBe<string>();
+				expect(config.get).type.not.toBeCallableWith("port");
+
+				return { name: "Consumer" };
+			},
+		});
+	});
+
 	it("infers local class, useClass, and value providers without imports", () => {
 		configureModule({
 			providers: {

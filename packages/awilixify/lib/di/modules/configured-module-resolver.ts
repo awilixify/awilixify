@@ -40,6 +40,22 @@ export class ConfiguredModuleResolver {
 
 		try {
 			const configuration = module[configuredModuleSymbolKey];
+
+			if ("source" in configuration) {
+				const result = this.invokeModuleFactory(
+					module,
+					this.resolve(configuration.source),
+					configuration.args,
+				);
+
+				this.ensureValidFactoryResult(module, result);
+
+				const resolved = this.resolve(result);
+				this.configuredModules.set(module, resolved);
+
+				return resolved;
+			}
+
 			const scope = this.createConfigurationScope({
 				name: module.name,
 				imports: configuration.imports as M["imports"],
@@ -50,7 +66,7 @@ export class ConfiguredModuleResolver {
 				throw new ERRORS.AsyncModuleRequiresAsyncCreateError(module.name);
 			}
 
-			const result = this.runConfigurationFactory(module, scope);
+			const result = this.runConfigurationFactory(module, scope, configuration);
 
 			if (isPromiseLike(result)) {
 				// Sync creation rejects the factory, but its promise may already reject.
@@ -82,6 +98,22 @@ export class ConfiguredModuleResolver {
 		const pending = Promise.resolve()
 			.then(async () => {
 				const configuration = module[configuredModuleSymbolKey];
+				if ("source" in configuration) {
+					this.trackAsyncDependency(module, configuration.source);
+					const factory = await this.resolveAsync(configuration.source);
+					const result = this.invokeModuleFactory(
+						module,
+						factory,
+						configuration.args,
+					);
+					this.ensureValidFactoryResult(module, result);
+					if (isConfiguredModule(result))
+						this.trackAsyncDependency(module, result);
+					const resolved = await this.resolveAsync(result);
+					this.configuredModules.set(module, resolved);
+					return resolved;
+				}
+
 				const configurationModule: M = {
 					name: module.name,
 					imports: configuration.imports as M["imports"],
@@ -91,7 +123,11 @@ export class ConfiguredModuleResolver {
 				this.trackAsyncDependency(module, configurationModule);
 
 				const scope = await this.createConfigurationScope(configurationModule);
-				const result = await this.runConfigurationFactory(module, scope);
+				const result = await this.runConfigurationFactory(
+					module,
+					scope,
+					configuration,
+				);
 
 				this.ensureValidFactoryResult(module, result);
 
@@ -163,12 +199,26 @@ export class ConfiguredModuleResolver {
 		this.moduleDependencies.delete(module);
 	}
 
+	private invokeModuleFactory(
+		module: M,
+		factory: M,
+		args: readonly unknown[],
+	): M {
+		if (typeof factory !== "function") {
+			throw new ERRORS.ConfiguredModuleNotCallableError(module.name);
+		}
+
+		return (factory as unknown as (...args: unknown[]) => M)(...args);
+	}
+
 	private runConfigurationFactory(
 		module: ConfiguredModule<AnyModule>,
 		scope: Awilix.AwilixContainer,
+		configuration: Extract<
+			ConfiguredModule<AnyModule>[typeof configuredModuleSymbolKey],
+			{ inject: readonly string[] }
+		>,
 	): M | Promise<M> {
-		const configuration = module[configuredModuleSymbolKey];
-
 		const args = configuration.inject.map((key) => {
 			if (!scope.hasRegistration(key)) {
 				throw new ERRORS.ModuleConfigurationDependencyNotFoundError(
