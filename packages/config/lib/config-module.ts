@@ -41,10 +41,10 @@ type ScopeDef<
 	imports: [Module<RootDef<Config, RootName>>];
 };
 
-type ConfigModuleFactory<
-	Config extends object,
-	RootName extends string,
-	ScopedName extends string,
+export type ConfigModuleFactory<
+	Config extends object = Environment,
+	RootName extends string = "rootConfig",
+	ScopedName extends string = "config",
 > = Module<RootDef<Config, RootName>> &
 	(<const Key extends Extract<keyof Config, string>>(scope: {
 		keys: readonly Key[];

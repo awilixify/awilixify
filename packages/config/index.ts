@@ -1,5 +1,8 @@
 export { ConfigService } from "./lib/config.service.js";
-export { createConfigModuleFactory } from "./lib/config-module.js";
+export {
+	type ConfigModuleFactory,
+	createConfigModuleFactory,
+} from "./lib/config-module.js";
 export {
 	type Environment,
 	RootConfigService,
