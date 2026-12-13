@@ -1,6 +1,7 @@
 import type { EmptyObject } from "../common.types.js";
 import type {
 	AnyProvider,
+	FactoryProvider,
 	RuntimeProviderValue,
 } from "../providers/provider.types.js";
 import type {
@@ -9,7 +10,11 @@ import type {
 	ModuleDefinition,
 	ModuleImport,
 } from "./module.types.js";
-import type { ExtractExportsFromImports } from "./module-def.types.js";
+import type {
+	ExtractExportsFromImports,
+	GlobalDependencies,
+	NormalizeGlobalDependencies,
+} from "./module-def.types.js";
 import type { InternalModuleLike } from "./runtime-module.types.js";
 
 export const configuredModuleSymbolKey = Symbol("awilixify.configureModule");
@@ -19,24 +24,48 @@ type Definition<M> =
 		? Def
 		: ModuleDefinition;
 
-type ProviderValues<P> = { [K in keyof P]: RuntimeProviderValue<P[K]> };
+type ResolvedProviders<P> = { [K in keyof P]: RuntimeProviderValue<P[K]> };
 
-type ConfigurationDependencies<
+type ConfigureModuleDeps<
 	Imports extends readonly ModuleImport[],
 	P,
-> = ExtractExportsFromImports<Imports> & ProviderValues<P>;
+> = ExtractExportsFromImports<Imports> &
+	ResolvedProviders<P> &
+	NormalizeGlobalDependencies<GlobalDependencies>;
 
+type InjectionArguments<Keys extends readonly string[], Deps> = {
+	[I in keyof Keys]: Keys[I] extends keyof Deps ? Deps[Keys[I]] : never;
+};
+
+type FactoryProviderOptions = Omit<
+	FactoryProvider<any, any, readonly string[], false>,
+	"inject" | "useFactory"
+>;
+
+// Inputs are inject tuples for factories, or the provider types for non-factories.
+type ProvidersWithInferredArguments<
+	ProviderInputs extends Record<string, unknown>,
+	Deps,
+> = {
+	[K in keyof ProviderInputs]:
+		| (ProviderInputs[K] & { useFactory?: never })
+		| (FactoryProviderOptions & {
+				inject?: ProviderInputs[K] & readonly Extract<keyof Deps, string>[];
+				useFactory: (
+					...args: InjectionArguments<
+						Extract<ProviderInputs[K], readonly string[]>,
+						Deps
+					>
+				) => unknown;
+		  });
+};
+
+// Validate completed provider types without letting annotations widen dependencies.
 type ValidateProviderInjections<P, Deps> = {
 	[K in keyof P]: P[K] extends { inject: infer Keys extends readonly string[] }
 		? {
 				inject: Keys & readonly Extract<keyof Deps, string>[];
-				useFactory: (
-					...args: {
-						[I in keyof Keys]: Keys[I] extends keyof Deps
-							? Deps[Keys[I]]
-							: never;
-					}
-				) => unknown;
+				useFactory: (...args: InjectionArguments<Keys, Deps>) => unknown;
 			}
 		: unknown;
 };
@@ -67,22 +96,28 @@ let nextId = 0;
 export function configureModule<
 	const Imports extends readonly ModuleImport[],
 	const Keys extends readonly Extract<
-		keyof ConfigurationDependencies<Imports, Providers>,
+		keyof ConfigureModuleDeps<Imports, Providers>,
 		string
 	>[],
 	M extends AnyModule,
-	const Providers extends Record<string, AnyProvider> = EmptyObject,
+	const Providers extends Record<string, unknown> = EmptyObject,
+	const ProviderInputs extends Record<string, unknown> = Record<never, never>,
+	// Break the contextual inference cycle. Chains of injected inline factories can
+	// still need an explicitly typed producer because TS does not infer iteratively.
+	Dependencies = ConfigureModuleDeps<Imports, Providers>,
 >(options: {
 	imports?: Imports;
-	providers?: Providers &
-		ValidateProviderInjections<
-			Providers,
-			ConfigurationDependencies<Imports, Providers>
-		>;
+	providers?: {
+		[K in keyof Providers]: Providers[K];
+	} & ValidateProviderInjections<
+		NoInfer<Providers>,
+		ConfigureModuleDeps<Imports, NoInfer<Providers>>
+	> &
+		ProvidersWithInferredArguments<ProviderInputs, NoInfer<Dependencies>>;
 	inject: Keys;
 	useFactory: (
 		...args: {
-			[K in keyof Keys]: ConfigurationDependencies<Imports, Providers>[Keys[K]];
+			[K in keyof Keys]: ConfigureModuleDeps<Imports, Providers>[Keys[K]];
 		}
 	) => M | Promise<M>;
 }): ConfiguredModule<M> {

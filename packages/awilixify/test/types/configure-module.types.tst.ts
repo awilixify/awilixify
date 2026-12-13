@@ -16,6 +16,12 @@ class PrivateService {
 	declare private readonly secret: never;
 }
 
+declare module "../../lib/di/modules/module-def.types.js" {
+	interface GlobalDependencies {
+		globalConfig: ConfigService;
+	}
+}
+
 type ConfigDef = ModuleDef<{
 	providers: {
 		config: ConfigService;
@@ -147,6 +153,70 @@ describe("configureModule types", () => {
 		});
 	});
 
+	it("infers inline provider dependencies and awaited results", () => {
+		configureModule({
+			imports: [configModule],
+			providers: {
+				local: ConfigService,
+				defaults: { useFactory: async () => ({ host: "broker" }) },
+				settings: {
+					inject: ["config", "local", "count", "defaults", "globalConfig"],
+					useFactory: async (config, local, count, defaults, globalConfig) => {
+						expect(config).type.toBe<ConfigService>();
+						expect(local).type.toBe<ConfigService>();
+						expect(count).type.toBe<number>();
+						expect(defaults).type.toBe<{ host: string }>();
+						expect(globalConfig).type.toBe<ConfigService>();
+
+						return {
+							host:
+								config.getHost() +
+								local.getHost() +
+								defaults.host +
+								globalConfig.getHost(),
+							count,
+						};
+					},
+					lifetime: "SINGLETON",
+				},
+			},
+			inject: ["settings", "globalConfig"],
+			useFactory: (settings, globalConfig) => {
+				expect(settings).type.toBe<{ host: string; count: number }>();
+				expect(globalConfig).type.toBe<ConfigService>();
+
+				return { name: "Configured" };
+			},
+		});
+	});
+
+	it("supports injected factory chains with an explicitly typed producer", () => {
+		configureModule({
+			imports: [configModule],
+			providers: {
+				settings: {
+					inject: ["config"],
+					useFactory: (config: ConfigService) => {
+						expect(config).type.toBe<ConfigService>();
+						return { host: config.getHost() };
+					},
+				},
+				server: {
+					inject: ["settings"],
+					useFactory: (settings) => {
+						expect(settings).type.toBe<{ host: string }>();
+						return { address: settings.host };
+					},
+				},
+			},
+			inject: ["server"],
+			useFactory: (server) => {
+				expect(server).type.toBe<{ address: string }>();
+				return { name: "Configured" };
+			},
+		});
+	});
+
 	it("unwraps async local factory results", () => {
 		const settingsProvider =
 			createFactoryProvider<
@@ -207,6 +277,39 @@ describe("configureModule types", () => {
 		});
 	});
 
+	it("rejects incompatible imported and global dependency annotations", () => {
+		expect(configureModule).type.not.toBeCallableWith({
+			inject: ["globalConfig"],
+			useFactory: (_globalConfig: number) => ({ name: "Configured" }),
+		});
+		expect(configureModule).type.not.toBeCallableWith({
+			providers: {
+				settings: {
+					inject: ["globalConfig"],
+					useFactory: (globalConfig: number) => ({ globalConfig }),
+				},
+			},
+			inject: ["settings"],
+			useFactory: () => ({ name: "Configured" }),
+		});
+		expect(configureModule).type.not.toBeCallableWith({
+			imports: [configModule],
+			providers: {
+				settings: {
+					inject: ["config"],
+					useFactory: (config: number) => ({ config }),
+				},
+			},
+			inject: ["settings"],
+			useFactory: () => ({ name: "Configured" }),
+		});
+		expect(configureModule).type.not.toBeCallableWith({
+			imports: [configModule],
+			inject: ["config"],
+			useFactory: (_config: number) => ({ name: "Configured" }),
+		});
+	});
+
 	it("keeps local providers out of the returned module's exports", () => {
 		type ResultDef = ModuleDef<{
 			providers: { host: string };
@@ -227,7 +330,16 @@ describe("configureModule types", () => {
 		expect<Extract<"config", keyof Consumer["deps"]>>().type.toBe<never>();
 	});
 
-	it("infers arguments in injection order", () => {
+	it("infers global-only arguments and mixed arguments in injection order", () => {
+		configureModule({
+			inject: ["globalConfig"],
+			useFactory: (globalConfig) => {
+				expect(globalConfig).type.toBe<ConfigService>();
+
+				return { name: "Configured" };
+			},
+		});
+
 		configureModule({
 			imports: [configModule],
 			inject: ["count", "config"],
