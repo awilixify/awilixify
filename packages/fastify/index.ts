@@ -4,10 +4,12 @@ export {
 	type ErrorMapping,
 	type ErrorMappings,
 } from "./lib/error-mapper.js";
+export { FastifyInitializer } from "./lib/fastify.initializer.js";
 export {
 	type FastifyHandler,
 	type FastifyHandlerContext,
 	FastifyModule,
+	type FastifyModuleDef,
 	type FastifyModuleOptions,
 } from "./lib/fastify.module.js";
 export {
