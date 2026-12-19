@@ -20,10 +20,27 @@ export class RabbitValidator {
 		if (!options.urls || (Array.isArray(options.urls) && !options.urls.length))
 			throw new ERRORS.RabbitUrlsRequiredError();
 
+		if (
+			options.connectionId !== undefined &&
+			typeof options.connectionId !== "function"
+		)
+			throw new SHARED_ERRORS.InvalidMicroservicesOptionsError(
+				"connectionId",
+				"must be a function",
+			);
+
 		RabbitValidator.validatePublishTimeout(
 			options.publishTimeoutMs,
 			"publishTimeoutMs",
 		);
+	}
+
+	static validateConnectionId(connectionId: unknown): void {
+		if (typeof connectionId !== "string" || !connectionId.trim())
+			throw new SHARED_ERRORS.InvalidMicroservicesOptionsError(
+				"connectionId",
+				"must be a non-empty string",
+			);
 	}
 
 	static validatePublish(

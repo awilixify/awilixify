@@ -1,6 +1,8 @@
 export { type RabbitMqOptions, rabbitmq } from "./adapter.js";
+export { getRabbitConnectionId } from "./connection-id.js";
 export {
 	defineRabbitExchange,
+	type RabbitBinding,
 	type RabbitContext,
 	type RabbitExchange,
 	type RabbitPublishOptions,

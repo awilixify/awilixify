@@ -10,6 +10,7 @@ import * as RABBIT_ERRORS from "../../lib/rabbitmq/errors.js";
 import {
 	defineRabbitExchange,
 	type RabbitContext,
+	type RabbitMqOptions,
 	rabbitmq,
 } from "../../lib/rabbitmq/index.js";
 import type { RabbitBinding } from "../../lib/rabbitmq/message.js";
@@ -69,6 +70,9 @@ describe("RabbitMQ adapter", () => {
 
 			expect(definition.transport).toBe("rabbitmq");
 			expect(definition.defaultClientKey).toBe("rabbitMq");
+			expect(fixture.adapter.devtoolsMetadata?.connectionId).toBeTypeOf(
+				"string",
+			);
 			expect(connectMock).toHaveBeenCalledExactlyOnceWith(
 				"amqp://localhost",
 				undefined,
@@ -81,6 +85,37 @@ describe("RabbitMQ adapter", () => {
 			expect(publisherChannel.waitForConnect).not.toHaveBeenCalled();
 			expect(publisherChannel.publish).not.toHaveBeenCalled();
 		});
+
+		it("resolves a custom identity once from the original RabbitMQ options", async () => {
+			await fixture.adapter.close();
+			const connectionId = vi.fn(() => "shared-cluster");
+			const options = { urls: "amqp://rabbit.example/team", connectionId };
+			fixture = createRabbitAdapterFixture(options);
+
+			expect(connectionId).toHaveBeenCalledExactlyOnceWith(options);
+			expect(fixture.adapter.devtoolsMetadata?.connectionId).toBe(
+				"shared-cluster",
+			);
+		});
+
+		it.each(["", undefined])(
+			"closes the connection without creating channels for an invalid identity: %j",
+			(value) => {
+				const connection = {
+					close: vi.fn(async () => {}),
+					createChannel: vi.fn(),
+				};
+				connectMock.mockReturnValueOnce(connection);
+				expect(() =>
+					rabbitmq({
+						urls: "amqp://localhost",
+						connectionId: () => value as string,
+					}).create(),
+				).toThrow("connectionId");
+				expect(connection.close).toHaveBeenCalledExactlyOnceWith();
+				expect(connection.createChannel).not.toHaveBeenCalled();
+			},
+		);
 
 		it("passes connection options and a custom publisher timeout to the driver", async () => {
 			await fixture.adapter.close();
@@ -104,6 +139,19 @@ describe("RabbitMQ adapter", () => {
 		});
 
 		describe("validation", () => {
+			it("rejects a non-function connectionId option before connecting", () => {
+				connectMock.mockClear();
+
+				expect(() =>
+					rabbitmq({
+						urls: "amqp://localhost",
+						connectionId:
+							"cluster" as unknown as RabbitMqOptions["connectionId"],
+					}),
+				).toThrow("must be a function");
+				expect(connectMock).not.toHaveBeenCalled();
+			});
+
 			it.each(["", []])(
 				"rejects missing URLs before connecting: %j",
 				(urls) => {
@@ -175,6 +223,35 @@ describe("RabbitMQ adapter", () => {
 			connection.emit("disconnect", {});
 			expect(onError.mock.calls.map(([error]) => error)).toEqual(errors);
 		});
+	});
+
+	describe("consumer IDs", () => {
+		it.each([
+			["direct", "order.created"],
+			["topic", "order.created"],
+			["fanout", ""],
+			["headers", ""],
+		] as const)(
+			"generates a route ID for a %s exchange",
+			(type, routingKey) => {
+				const exchange = defineRabbitExchange({ name: "events", type });
+				class Event extends exchange.defineMessage({
+					type: "order.created.v1",
+					routingKey: "order.created",
+				}) {}
+				const metadata = required(fixture.adapter.devtoolsMetadata);
+
+				expect(metadata.getConsumerId(Event)).toBe(
+					JSON.stringify([
+						"rabbitmq",
+						metadata.connectionId,
+						"events",
+						type,
+						routingKey,
+					]),
+				);
+			},
+		);
 	});
 
 	describe("publish", () => {

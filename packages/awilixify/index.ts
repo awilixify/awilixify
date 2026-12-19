@@ -24,6 +24,7 @@ export type {
 	InquirerContext,
 	InterceptContext,
 	Interceptor,
+	MetadataInitializerContext,
 	OnInit,
 	OnShutdown,
 } from "./lib/di/providers/provider.types.js";

@@ -1,7 +1,9 @@
 import { createModule, type ModuleDef } from "awilixify";
+import { getConnectionMetadata } from "awilixify/devtools";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMicroservicesModuleFactory, onMessage } from "../index.js";
 import * as ERRORS from "../lib/errors.js";
+import { createMessageInitializer } from "../lib/message.initializer.js";
 import type { MessagingRegistry } from "../lib/messaging-registry.js";
 import { onRabbitExchange } from "../lib/rabbitmq/index.js";
 import { createAppFixture } from "./helpers/create-app.js";
@@ -215,4 +217,47 @@ describe("factory and feature modules", () => {
 		expect(rabbitSubscribe).toHaveBeenCalledOnce();
 		expect(kafkaSubscribe).toHaveBeenCalledOnce();
 	});
+});
+
+it("omits devtools consumers when metadata is absent", () => {
+	const MessageInitializer = createMessageInitializer("rabbitmq");
+	const subscribe = vi.fn(async () => {});
+	const initializer = new MessageInitializer({ subscribe });
+	const context = {
+		target: class Consumer {},
+		methodName: "handle",
+		moduleName: "Orders",
+		metadata: { input: [OrderCreated] as const, options: {} },
+		decoratorState: initializer.token.state,
+	};
+
+	expect(initializer.describeConsumers?.(context)).toEqual([]);
+});
+
+it("exposes connection metadata and a working consumer ID resolver", async () => {
+	const { adapter, MicroservicesModule } = createMessagingFixture();
+	const devtoolsMetadata = {
+		transport: "rabbitmq",
+		connectionId: "shared-cluster",
+		getConsumerId: vi.fn(() => "consumer"),
+	};
+
+	Object.assign(adapter.adapter, { devtoolsMetadata });
+
+	const application = app({
+		imports: [
+			MicroservicesModule({ publishable: { OrderCreated }, consumable: [] }),
+		],
+	});
+	await application.init();
+
+	const connection = getConnectionMetadata(
+		application.scope.resolve<object>("rabbitMq"),
+	);
+
+	expect(connection).toBe(devtoolsMetadata);
+	expect(connection?.getConsumerId(OrderCreated)).toBe("consumer");
+	expect(devtoolsMetadata.getConsumerId).toHaveBeenCalledExactlyOnceWith(
+		OrderCreated,
+	);
 });

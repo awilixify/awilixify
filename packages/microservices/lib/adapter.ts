@@ -1,3 +1,4 @@
+import type { DevtoolsConnectionMetadata } from "awilixify/devtools";
 import type { MessageBinding } from "./message.js";
 
 export type MessageHandler = (payload: unknown, context: unknown) => unknown;
@@ -24,6 +25,8 @@ export type SubscriptionTarget<
 export interface MessagingAdapter<TConnection = unknown> {
 	/** Native client. The integration owns its lifecycle. */
 	readonly connection: TConnection;
+	/** Optional devtools correlation support. */
+	readonly devtoolsMetadata?: DevtoolsConnectionMetadata;
 	/** Wait for the connection and subscriptions registered before this call to be ready. */
 	ready?(): Promise<void>;
 	publish(

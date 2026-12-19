@@ -28,6 +28,7 @@ export type ModuleGraphRoute = Static<typeof ModuleGraphRouteSchema>;
 
 export const ModuleGraphEntrypointSchema = Type.Object(
 	{
+		id: Type.String(),
 		type: Type.String(),
 		label: Type.String(),
 		controller: Type.String(),
@@ -41,6 +42,28 @@ export const ModuleGraphEntrypointSchema = Type.Object(
 );
 
 export type ModuleGraphEntrypoint = Static<typeof ModuleGraphEntrypointSchema>;
+
+export const ModuleGraphConsumerSchema = Type.Object(
+	{
+		id: Type.String(),
+		entrypointId: Type.String(),
+		transport: Type.String(),
+		contracts: Type.Array(Type.Any()),
+	},
+	{ $id: "ModuleGraphConsumer" },
+);
+
+export type ModuleGraphConsumer = Static<typeof ModuleGraphConsumerSchema>;
+
+export const ModuleGraphCallerSchema = Type.Object(
+	{
+		className: Type.String(),
+		consumerId: Type.String(),
+	},
+	{ $id: "ModuleGraphCaller" },
+);
+
+export type ModuleGraphCaller = Static<typeof ModuleGraphCallerSchema>;
 
 const DynamicModuleInfoSchema = Type.Object(
 	{
@@ -165,6 +188,8 @@ const ModuleGraphNodeBaseSchema = Type.Object(
 		initializerExports: Type.Array(Type.String()),
 		initializerClassNames: Type.Record(Type.String(), Type.String()),
 		entrypoints: Type.Array(ModuleGraphEntrypointSchema),
+		consumers: Type.Array(ModuleGraphConsumerSchema),
+		callers: Type.Array(ModuleGraphCallerSchema),
 		ownOperationIds: Type.Array(Type.String()),
 		calledOperations: Type.Array(ModuleGraphOperationRefSchema),
 		publishedMessageTypes: Type.Array(Type.String()),

@@ -1,17 +1,18 @@
 import fastifyCors from "@fastify/cors";
 import fastifySwagger from "@fastify/swagger";
 import fastifySwaggerUi from "@fastify/swagger-ui";
+import type { AfterInit, OnInit, OnShutdown } from "awilixify";
 import { DEVTOOLS_API_PATH } from "./devtools.constants.js";
 import type { Deps } from "./devtools.module.js";
 
-export class DevtoolsServer {
+export class DevtoolsServer implements OnInit, AfterInit, OnShutdown {
 	constructor(
 		private readonly fastify: Deps["fastify"],
 		private readonly options: Deps["options"],
 		private readonly tracer: Deps["tracer"],
 	) {}
 
-	async init(): Promise<void> {
+	async onInit(): Promise<void> {
 		await this.fastify.register(fastifyCors, {
 			methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
 		});
@@ -88,7 +89,7 @@ export class DevtoolsServer {
 		});
 	}
 
-	async postInit(): Promise<void> {
+	async afterInit(): Promise<void> {
 		this.registerAppProxy();
 
 		const host = this.options.host ?? "127.0.0.1";
@@ -104,7 +105,7 @@ export class DevtoolsServer {
 		);
 	}
 
-	async dispose(): Promise<void> {
+	async onShutdown(): Promise<void> {
 		await this.fastify.close();
 	}
 

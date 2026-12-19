@@ -289,6 +289,8 @@ export class ModuleGraphCollector {
 			initializerExports: [...(module.initializerExports ?? [])],
 			initializerClassNames: this.getFeatureClassNames(module.initializers),
 			entrypoints: [],
+			consumers: [],
+			callers: [],
 			routes: [],
 			ownOperationIds: [],
 			calledOperations: this.getCalledOperations(module),
