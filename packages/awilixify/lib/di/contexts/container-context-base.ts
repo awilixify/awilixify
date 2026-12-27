@@ -139,6 +139,7 @@ export abstract class ContainerContextBase<
 		const imports = this.resolveImports(m);
 		const moduleWithOverrides = this.overridesProcessor.applyModuleOverrides(m);
 		const moduleId = this.prepareModuleRegistration(
+			m,
 			moduleWithOverrides,
 			scope,
 			imports,
@@ -164,7 +165,7 @@ export abstract class ContainerContextBase<
 		this.moduleScopeMap.set(m, scope);
 
 		const importedModulesWithScope = [
-			...this.globalModulesWithScope,
+			...this.getVisibleGlobalScopes(m),
 			...imports.map((module) => {
 				const moduleTree = this.registerModuleWithScope(
 					module,
@@ -215,6 +216,7 @@ export abstract class ContainerContextBase<
 	}
 
 	protected prepareModuleRegistration(
+		module: M,
 		moduleWithOverrides: M,
 		scope: Awilix.AwilixContainer,
 		imports: M[],
@@ -229,20 +231,24 @@ export abstract class ContainerContextBase<
 		}
 
 		const moduleId = this.registerModuleInGraph({
+			originalModule: module,
 			module: moduleWithOverrides,
 			scope,
 			importedModules: imports,
 		});
 
+		const globalModules = this.getVisibleGlobalScopes(module).map(
+			(el) => el.module,
+		);
 		this.moduleGraphEnsurer.ensureImportedModulesUniqueness({
 			module: moduleWithOverrides,
 			resolvedImports: imports,
-			globalModules: this.globalModulesWithScope.map((el) => el.module),
+			globalModules,
 		});
 		this.moduleGraphEnsurer.ensureNoProviderNameConflicts({
 			module: moduleWithOverrides,
 			resolvedImports: imports,
-			globalModules: this.globalModulesWithScope.map((el) => el.module),
+			globalModules,
 			getExportedProviderKeys: (module) => this.getExportedProviderKeys(module),
 		});
 		this.ensureAdditionalNameConflicts(moduleWithOverrides, imports);
@@ -285,29 +291,84 @@ export abstract class ContainerContextBase<
 	}
 
 	protected initializeGlobalModules(rootModule: M): void {
+		const { ordinary, configured, directDevtools } =
+			this.prepareGlobalModules();
+
+		if (directDevtools)
+			this.attachDevtools(directDevtools, rootModule, ordinary);
+
+		this.registerGlobalModules(ordinary);
+
+		let attachedDevtools = directDevtools;
+
+		for (const module of configured) {
+			const resolved = this.configuredModuleResolver.resolve(module);
+			const configuredDevtools = this.getConfiguredDevtools(
+				resolved,
+				attachedDevtools,
+			);
+
+			if (configuredDevtools) {
+				this.attachDevtools(
+					configuredDevtools,
+					rootModule,
+					this.globalModulesWithScope.map(({ module }) => module),
+				);
+				attachedDevtools = configuredDevtools;
+			} else {
+				this.devtoolsProcessorRef.current?.graphCollector.addGlobalModules([
+					resolved,
+				]);
+				this.registerGlobalModules([resolved]);
+			}
+		}
+
+		delete this.devtoolsProcessorRef.pendingGraph;
+	}
+
+	protected prepareGlobalModules() {
+		const globals = this.options.globalModules ?? [];
+		const directDevtools = this.moduleGraphEnsurer.ensureSingleDevtoolsModule(
+			globals.filter((module) => this.hasDevtoolsProcessorProvider(module)),
+		);
+
+		const appGlobals = globals
+			.filter((module) => module !== directDevtools)
+			.map((module) => this.overridesProcessor.getModuleWithOverrides(module));
+
 		this.moduleGraphEnsurer.ensureUniqueModuleNames(
-			this.globalModules,
+			appGlobals,
 			"globalModules",
 		);
 
-		const ordinary = this.globalModules.filter(
-			(module) => !isConfiguredModule(module),
-		);
+		const configured = appGlobals.filter(isConfiguredModule);
 
-		this.globalModulesWithScope = [];
-		this.attachDevtools(rootModule, ordinary);
-		this.registerGlobalModules(ordinary);
+		if (!directDevtools && configured.length > 0) {
+			// Configuration can register modules before we know there is a devtools processor.
+			this.devtoolsProcessorRef.pendingGraph = {
+				modules: new Map(),
+				routes: [],
+			};
+		}
 
-		const resolved = this.globalModules
-			.filter(isConfiguredModule)
-			.map((module) => this.configuredModuleResolver.resolve(module));
+		return {
+			ordinary: appGlobals.filter((module) => !isConfiguredModule(module)),
+			configured,
+			directDevtools,
+		};
+	}
 
-		if (resolved.length === 0) return;
+	protected getConfiguredDevtools(module: M, attachedDevtools: M | undefined) {
+		if (!this.hasDevtoolsProcessorProvider(module)) return undefined;
 
-		this.devtoolsProcessorRef.current?.graphCollector.addGlobalModules(
-			resolved,
-		);
-		this.registerGlobalModules(resolved);
+		if (attachedDevtools) {
+			this.moduleGraphEnsurer.ensureSingleDevtoolsModule([
+				attachedDevtools,
+				module,
+			]);
+		}
+
+		return module;
 	}
 
 	private registerGlobalModules(modules: readonly M[]): void {
@@ -427,15 +488,27 @@ export abstract class ContainerContextBase<
 	}
 
 	protected registerModuleInGraph({
+		originalModule,
 		module,
 		scope,
 		importedModules,
 	}: {
+		originalModule: M;
 		module: M;
 		scope: Awilix.AwilixContainer;
 		importedModules: readonly M[];
 	}): string | undefined {
 		if (!this.devtoolsProcessorRef.current) {
+			const { pendingGraph } = this.devtoolsProcessorRef;
+
+			if (pendingGraph && !pendingGraph.modules.has(originalModule)) {
+				pendingGraph.modules.set(originalModule, {
+					module,
+					scope,
+					importedModules,
+				});
+			}
+
 			return undefined;
 		}
 
@@ -466,37 +539,59 @@ export abstract class ContainerContextBase<
 		_importedModulesWithScope: RegisteredModuleScope[],
 	): void {}
 
-	protected hasDevtoolsProcessorProvider(module: M): boolean {
+	protected getVisibleGlobalScopes(
+		module: M,
+	): readonly RegisteredModuleScope[] {
+		// Devtools runs its own server and must not inherit app initializers.
+		return this.hasDevtoolsProcessorProvider(module)
+			? []
+			: this.globalModulesWithScope;
+	}
+
+	private hasDevtoolsProcessorProvider(module: M): boolean {
 		return Boolean(module.providers?.[AWILIXIFY_DEVTOOLS_PROCESSOR]);
 	}
 
-	protected get globalModules(): M[] {
-		return (this.options.globalModules || [])
-			.filter((module) => !this.hasDevtoolsProcessorProvider(module))
-			.map((el) => this.overridesProcessor.getModuleWithOverrides(el));
-	}
-
-	protected attachDevtools(rootModule: M, globalModules: readonly M[]): void {
-		const module = this.moduleGraphEnsurer.ensureSingleDevtoolsModule(
-			(this.options.globalModules || []).filter((module) =>
-				this.hasDevtoolsProcessorProvider(module),
-			),
-		);
-
-		if (!module) return;
-
-		const moduleTree = this.registerModuleWithScope(
+	private attachDevtools(
+		module: M,
+		rootModule: M,
+		globalModules: readonly M[],
+	): void {
+		const { scope } = this.registerModuleWithScope(
 			module,
 			this.createContainer(module),
 			[],
 		);
+		this.initializeDevtools(scope, rootModule, globalModules);
+	}
 
-		this.devtoolsProcessorRef.current = moduleTree.scope.resolve<
+	protected initializeDevtools(
+		scope: Awilix.AwilixContainer,
+		rootModule: M,
+		globalModules: readonly M[],
+	): void {
+		const processor = scope.resolve<
 			NonNullable<DevtoolsProcessorRef["current"]>
 		>(AWILIXIFY_DEVTOOLS_PROCESSOR);
-		this.devtoolsProcessorRef.current.initialize({
-			rootModule,
-			globalModules,
-		});
+		this.devtoolsProcessorRef.current = processor;
+
+		processor.initialize({ rootModule, globalModules });
+
+		const { pendingGraph } = this.devtoolsProcessorRef;
+		delete this.devtoolsProcessorRef.pendingGraph;
+
+		if (!pendingGraph) return;
+
+		for (const registration of pendingGraph.modules.values()) {
+			if (registration.scope !== scope) {
+				processor.graphCollector.registerModule(registration);
+			}
+		}
+
+		for (const metadata of pendingGraph.routes) {
+			if (!this.hasDevtoolsProcessorProvider(metadata.module)) {
+				processor.graphCollector.collectModuleRoutes(metadata);
+			}
+		}
 	}
 }

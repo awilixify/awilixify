@@ -1,18 +1,12 @@
 {
 	"name": "@awilixify/cli",
 	"version": "0.1.1",
-	"description": "Command-line tools and client code generation for Awilixify applications",
+	"description": "AsyncAPI code generation for Awilixify applications",
 	"type": "module",
-	"main": "./dist/index.js",
-	"types": "./dist/index.d.ts",
 	"bin": {
 		"awilixify": "./dist/cli.js"
 	},
 	"exports": {
-		".": {
-			"types": "./dist/index.d.ts",
-			"import": "./dist/index.js"
-		},
 		"./codegen": {
 			"types": "./dist/codegen/index.d.ts",
 			"import": "./dist/codegen/index.js"
@@ -21,8 +15,7 @@
 	"files": [
 		"README.md",
 		"LICENSE",
-		"dist",
-		"skills"
+		"dist"
 	],
 	"scripts": {
 		"build": "tsc -p tsconfig.build.json",
@@ -37,15 +30,15 @@
 		"test:coverage": "vitest run --coverage"
 	},
 	"dependencies": {
-		"@asyncapi/modelina": "^5.10.1"
+		"@asyncapi/parser": "^3.6.6",
+		"import-meta-resolve": "^4.2.0",
+		"json-schema-to-typescript": "^16.0.0"
 	},
-	"overrides": {
-		"@asyncapi/multi-parser": {
-			"jsonpath-plus": "^10.4.0"
-		},
-		"webapi-parser": {
-			"ajv": "^6.15.0"
-		}
+	"peerDependencies": {
+		"awilixify": "^3.7.2"
+	},
+	"devDependencies": {
+		"awilixify": "^3.7.2"
 	},
 	"engines": {
 		"node": ">=20"
@@ -63,11 +56,7 @@
 		"awilixify",
 		"cli",
 		"codegen",
-		"devtools",
-		"ai",
-		"asyncapi",
-		"openapi",
-		"orval"
+		"asyncapi"
 	],
 	"license": "MIT",
 	"publishConfig": {

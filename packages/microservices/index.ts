@@ -2,8 +2,10 @@ export type {
 	AdapterDefinition,
 	AdapterOptions,
 	MessagingAdapter,
+	SubscriptionConnection,
 	SubscriptionTarget,
 } from "./lib/adapter.js";
+export type { MessageSubscriptionDescription } from "./lib/message.initializer.js";
 export type {
 	ContextOf,
 	MessageBinding,

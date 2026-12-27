@@ -96,6 +96,10 @@ describe("RabbitMQ adapter", () => {
 			expect(fixture.adapter.devtoolsMetadata?.connectionId).toBe(
 				"shared-cluster",
 			);
+			expect(fixture.adapter.subscriptionConnection).toEqual({
+				id: "shared-cluster",
+				vhost: "team",
+			});
 		});
 
 		it.each(["", undefined])(
@@ -275,7 +279,7 @@ describe("RabbitMQ adapter", () => {
 			expect(publisherChannel.assertExchange).toHaveBeenCalledExactlyOnceWith(
 				"orders",
 				"topic",
-				{ durable: true },
+				{ autoDelete: false, durable: true },
 			);
 			expect(publisherChannel.publish).toHaveBeenCalledExactlyOnceWith(
 				"orders",
@@ -327,7 +331,7 @@ describe("RabbitMQ adapter", () => {
 				exchange: {
 					name: "headers",
 					type: "headers",
-					options: { durable: false },
+					options: { autoDelete: true, durable: false },
 				},
 				routingKey: "",
 				queue: {
@@ -361,7 +365,7 @@ describe("RabbitMQ adapter", () => {
 			expect(publisherChannel.assertExchange).toHaveBeenCalledExactlyOnceWith(
 				"headers",
 				"headers",
-				{ durable: false },
+				{ autoDelete: true, durable: false },
 			);
 			expect(publisherChannel.assertQueue).toHaveBeenCalledExactlyOnceWith(
 				"regional.orders",

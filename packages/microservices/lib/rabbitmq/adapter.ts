@@ -12,18 +12,23 @@ import type {
 	AdapterDefinition,
 	AdapterOptions,
 	MessagingAdapter,
+	SubscriptionConnection,
 	SubscriptionHandler,
 	SubscriptionTarget,
 } from "../adapter.js";
 import * as SHARED_ERRORS from "../errors.js";
 import type { MessageConstructor } from "../message.js";
-import { getRabbitConnectionId } from "./connection-id.js";
+import {
+	getRabbitConnectionId,
+	getRabbitConnectionVhost,
+} from "./connection-id.js";
 import * as ERRORS from "./errors.js";
-import type {
-	RabbitBinding,
-	RabbitExchange,
-	RabbitPublishOptions,
-	RabbitSubscribeOptions,
+import {
+	type RabbitBinding,
+	type RabbitExchange,
+	type RabbitPublishOptions,
+	type RabbitSubscribeOptions,
+	resolveRabbitExchangeOptions,
 } from "./message.js";
 import type { RabbitNativeSubscription } from "./subscription.types.js";
 import { RabbitValidator } from "./validator.js";
@@ -147,6 +152,13 @@ class RabbitAdapter implements MessagingAdapter<AmqpConnectionManager> {
 			rabbit.exchange.type,
 			ignoresRoutingKey ? "" : rabbit.routingKey,
 		]);
+	}
+
+	get subscriptionConnection(): SubscriptionConnection {
+		return {
+			id: this.devtoolsMetadata.connectionId,
+			vhost: getRabbitConnectionVhost(this.options),
+		};
 	}
 
 	async ready(): Promise<void> {
@@ -541,10 +553,11 @@ class RabbitAdapter implements MessagingAdapter<AmqpConnectionManager> {
 		channel: Channel,
 		exchange: RabbitExchange,
 	): Promise<void> {
-		await channel.assertExchange(exchange.name, exchange.type, {
-			durable: true,
-			...exchange.options,
-		});
+		await channel.assertExchange(
+			exchange.name,
+			exchange.type,
+			resolveRabbitExchangeOptions(exchange.options),
+		);
 	}
 
 	private async withTimeout<T>(

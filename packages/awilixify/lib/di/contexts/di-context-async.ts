@@ -55,32 +55,54 @@ export class AsyncDIContext extends DIContextBase {
 	}
 
 	private async initializeGlobalModulesAsync(rootModule: M): Promise<void> {
-		this.moduleGraphEnsurer.ensureUniqueModuleNames(
-			this.globalModules,
-			"globalModules",
-		);
+		const { ordinary, configured, directDevtools } =
+			this.prepareGlobalModules();
 
-		const ordinary = this.globalModules.filter(
-			(module) => !isConfiguredModule(module),
-		);
-		this.globalModulesWithScope = [];
-		this.attachDevtools(rootModule, ordinary);
+		if (directDevtools)
+			await this.attachDevtoolsAsync(directDevtools, rootModule, ordinary);
 
 		await this.registerGlobalModulesAsync(ordinary);
 
-		const resolved = await Promise.all(
-			this.globalModules
-				.filter(isConfiguredModule)
-				.map((module) =>
-					this.asyncConfiguredModuleResolver.resolveAsync(module),
-				),
-		);
-		if (resolved.length === 0) return;
+		let attachedDevtools = directDevtools;
 
-		this.devtoolsProcessorRef.current?.graphCollector.addGlobalModules(
-			resolved,
+		for (const module of configured) {
+			const resolved =
+				await this.asyncConfiguredModuleResolver.resolveAsync(module);
+			const configuredDevtools = this.getConfiguredDevtools(
+				resolved,
+				attachedDevtools,
+			);
+
+			if (configuredDevtools) {
+				await this.attachDevtoolsAsync(
+					configuredDevtools,
+					rootModule,
+					this.globalModulesWithScope.map(({ module }) => module),
+				);
+				attachedDevtools = configuredDevtools;
+			} else {
+				this.devtoolsProcessorRef.current?.graphCollector.addGlobalModules([
+					resolved,
+				]);
+				await this.registerGlobalModulesAsync([resolved]);
+			}
+		}
+
+		delete this.devtoolsProcessorRef.pendingGraph;
+	}
+
+	private async attachDevtoolsAsync(
+		module: M,
+		rootModule: M,
+		globalModules: readonly M[],
+	) {
+		const { scope } = await this.registerModuleWithScopeAsync(
+			module,
+			this.createContainer(module),
+			[],
 		);
-		await this.registerGlobalModulesAsync(resolved);
+
+		this.initializeDevtools(scope, rootModule, globalModules);
 	}
 
 	private async registerGlobalModulesAsync(
@@ -130,6 +152,7 @@ export class AsyncDIContext extends DIContextBase {
 		const imports = await this.resolveImportsAsync(m);
 		const moduleWithOverrides = this.overridesProcessor.applyModuleOverrides(m);
 		const moduleId = this.prepareModuleRegistration(
+			m,
 			moduleWithOverrides,
 			scope,
 			imports,
@@ -183,7 +206,7 @@ export class AsyncDIContext extends DIContextBase {
 		this.moduleScopeMap.set(m, scope);
 
 		const importedModulesWithScope = [
-			...this.globalModulesWithScope,
+			...this.getVisibleGlobalScopes(m),
 			...(await Promise.all(
 				imports.map(async (module) => {
 					const moduleTree = await this.registerModuleWithScopeAsync(
