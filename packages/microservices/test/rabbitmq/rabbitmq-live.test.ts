@@ -70,6 +70,8 @@ async function createLiveFixture() {
 			},
 			async consumerCount() {
 				const probe = await admin.createChannel();
+				// checkQueue also emits an error on a missing queue; polling handles its rejection.
+				probe.on("error", () => {});
 				try {
 					return (await probe.checkQueue(queueName)).consumerCount;
 				} finally {
