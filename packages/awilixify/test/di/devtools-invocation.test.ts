@@ -1,5 +1,6 @@
 import { createContainer } from "awilix";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { createModule, type ModuleDef } from "../../index.js";
 import { createDecoratorStateUpdater } from "../../lib/decorators/decorator-state.js";
 import {
 	AWILIXIFY_DEVTOOLS_PROCESSOR,
@@ -7,6 +8,7 @@ import {
 } from "../../lib/devtools/index.js";
 import { DIContext } from "../../lib/di/contexts/di-context.js";
 import { AsyncDIContext } from "../../lib/di/contexts/di-context-async.js";
+import { DuplicateDevtoolsModuleError } from "../../lib/di/errors.js";
 import { configureModule } from "../../lib/di/modules/configure-module.js";
 import { InitializerProcessor } from "../../lib/di/processors/initializer-processor.js";
 import { InterceptorProcessor } from "../../lib/di/processors/interceptor-processor.js";
@@ -150,6 +152,118 @@ describe("Devtools invocation", () => {
 			} finally {
 				await app.close();
 			}
+		},
+	);
+
+	it.each([
+		{ mode: "sync", Context: DIContext },
+		{ mode: "async", Context: AsyncDIContext },
+	])(
+		"attaches configured devtools and records modules registered before it, $mode",
+		async ({ Context }) => {
+			const devtools = createMockDevtoolsProcessor();
+			const loadSettings = vi.fn(() => ({ port: 3221 }));
+			const settings = createModule<
+				ModuleDef<{
+					providers: { settings: ReturnType<typeof loadSettings> };
+					exportKeys: ["settings"];
+				}>
+			>({
+				name: "Settings",
+				providers: { settings: { useFactory: loadSettings } },
+				exports: ["settings"],
+			});
+
+			const { token } = createDecoratorStateUpdater("http", {
+				method: () => ({}),
+			});
+			class HttpInitializer extends Initializer<typeof token> {
+				readonly token = token;
+				initialize() {}
+			}
+
+			class EarlyController {}
+			const http = {
+				name: "Http",
+				controllers: [EarlyController],
+				initializers: { http: HttpInitializer },
+				initializerExports: ["http"],
+			};
+			const buildDevtools = vi.fn((options: { port: number }) => ({
+				name: "Devtools",
+				providers: { [AWILIXIFY_DEVTOOLS_PROCESSOR]: devtools, options },
+				exports: ["options"],
+				initializers: { http: HttpInitializer },
+			}));
+			const configured = configureModule({
+				imports: [settings],
+				inject: ["settings"],
+				useFactory: (options) => {
+					const module = buildDevtools(options);
+
+					return Context === AsyncDIContext ? Promise.resolve(module) : module;
+				},
+			});
+			class AppService {}
+			const root = {
+				name: "App",
+				imports: [settings],
+				providers: { appService: AppService },
+			};
+			const app = await Context.create(root, {
+				globalModules: [http, configured],
+			});
+
+			onTestFinished(() => app.close());
+
+			expect(devtools.initialize).toHaveBeenCalledExactlyOnceWith({
+				rootModule: root,
+				globalModules: [http],
+			});
+			expect(buildDevtools).toHaveBeenCalledExactlyOnceWith(
+				app.scope.resolve("settings"),
+			);
+			expect(loadSettings).toHaveBeenCalledOnce();
+			expect(app.scope.hasRegistration("options")).toBe(false);
+
+			const { registerModule, collectModuleRoutes } = devtools.graphCollector;
+
+			expect(registerModule).toHaveBeenCalledWith(
+				expect.objectContaining({ module: settings }),
+			);
+			expect(collectModuleRoutes).toHaveBeenCalledWith(
+				expect.objectContaining({ module: http }),
+			);
+			expect(devtools.tracer.wrapResolver).toHaveBeenCalledWith(
+				expect.objectContaining({
+					registrationKey: "appService",
+					moduleId: "graph-1",
+				}),
+			);
+		},
+	);
+
+	it.each([DIContext, AsyncDIContext])(
+		"rejects a configured devtools module alongside a direct one, %p",
+		async (Context) => {
+			const direct = {
+				name: "DirectDevtools",
+				providers: {
+					[AWILIXIFY_DEVTOOLS_PROCESSOR]: createMockDevtoolsProcessor(),
+				},
+			};
+			const configured = configureModule({
+				inject: [],
+				useFactory: () => ({ ...direct, name: "ConfiguredDevtools" }),
+			});
+			await expect(async () =>
+				Context.create(
+					{ name: "App" },
+					{
+						globalModules: [direct, configured],
+					},
+				),
+			).rejects.toThrow(DuplicateDevtoolsModuleError);
 		},
 	);
 

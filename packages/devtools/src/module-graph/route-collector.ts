@@ -68,8 +68,6 @@ export class ModuleGraphRouteCollector {
 							decoratorState,
 						});
 
-						this.collectMessageSubscription(module, metadata);
-
 						const entrypointId = this.addEntrypoint(module, handlerKey, {
 							type: entrypointType,
 							label: this.formatEntrypointLabel(entrypointType, metadata),
@@ -89,17 +87,14 @@ export class ModuleGraphRouteCollector {
 						metadata,
 					);
 
+					const routeSchema: RouteSchema & { operationId?: string } =
+						httpState.schema;
+					const requestSchema = this.getRequestSchema(routeSchema);
+					const operationId = routeSchema.operationId ?? String(methodName);
+					const serviceName = this.options.getServiceName();
 					for (const method of httpState.verbs) {
 						for (const path of httpState.paths) {
-							this.addRoute(module, {
-								method,
-								path,
-								controller: controller.name,
-								handler: String(methodName),
-								operationId: String(methodName),
-								schema: this.getRequestSchema(httpState.schema),
-							});
-							this.addEntrypoint(module, handlerKey, {
+							const entrypointId = this.addEntrypoint(module, handlerKey, {
 								type: "http",
 								label: `${method} ${path}`,
 								controller: controller.name,
@@ -109,38 +104,30 @@ export class ModuleGraphRouteCollector {
 								metadata: {
 									method,
 									path,
-									schema: this.getRequestSchema(httpState.schema),
+									schema: requestSchema,
 								},
 							});
+							if (!entrypointId) continue;
+							this.addRoute(module, {
+								method,
+								path,
+								controller: controller.name,
+								handler: String(methodName),
+								entrypointId,
+								schema: requestSchema,
+							});
+							this.addConsumers(module, entrypointId, [
+								{
+									id: JSON.stringify(["http", serviceName, operationId]),
+									transport: "http",
+									contracts: [{ serviceName, operationId, method, path }],
+								},
+							]);
 						}
 					}
 				}
 			}
 		}
-	}
-
-	private collectMessageSubscription(module: M, metadata: unknown): void {
-		const message = getMessageRef(metadata);
-		if (!message) return;
-
-		const normalized = {
-			serviceName: message.serviceName ?? this.options.getServiceName(),
-			type: message.type,
-		};
-		const id = this.options.getOrCreateModule(module);
-		const node = this.options.getModuleNode(id);
-		if (!node) return;
-
-		const key = `${normalized.serviceName}:${normalized.type}`;
-		if (
-			node.subscribedMessages.some(
-				(existing) => `${existing.serviceName}:${existing.type}` === key,
-			)
-		) {
-			return;
-		}
-
-		node.subscribedMessages.push(normalized);
 	}
 
 	private addRoute(module: M, route: ModuleGraphRoute): void {
@@ -157,9 +144,6 @@ export class ModuleGraphRouteCollector {
 		}
 
 		node.routes.push(route);
-		if (!node.ownOperationIds.includes(route.operationId)) {
-			node.ownOperationIds.push(route.operationId);
-		}
 	}
 
 	private addEntrypoint(
@@ -310,26 +294,6 @@ export class ModuleGraphRouteCollector {
 
 		return Object.keys(requestSchema).length > 0 ? requestSchema : undefined;
 	}
-}
-
-function getMessageRef(
-	metadata: unknown,
-): { serviceName?: string; type: string } | null {
-	if (!metadata || typeof metadata !== "object") return null;
-
-	const message = (metadata as { message?: unknown }).message;
-	if (!message || typeof message !== "object") return null;
-
-	const candidate = message as { serviceName?: unknown; type?: unknown };
-	if (
-		typeof candidate.type !== "string" ||
-		(candidate.serviceName !== undefined &&
-			typeof candidate.serviceName !== "string")
-	) {
-		return null;
-	}
-
-	return candidate as { serviceName?: string; type: string };
 }
 
 function getEntrypointType(description: string | undefined): string {

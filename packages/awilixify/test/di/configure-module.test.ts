@@ -12,6 +12,12 @@ import {
 } from "../../index.js";
 import * as ERRORS from "../../lib/di/errors.js";
 
+declare module "../../index.js" {
+	interface GlobalDependencies {
+		configuredGlobalAnswer: number;
+	}
+}
+
 function configurationFixture(calls: string[]) {
 	class ConfigService {
 		host = "broker:5672";
@@ -495,6 +501,38 @@ describe.each([
 			),
 		).rejects.toThrow(ERRORS.DuplicateModuleImportError);
 		expect(factory).not.toHaveBeenCalled();
+	});
+
+	it("makes configured globals available to configuration factories in registration order", async () => {
+		const first = configureModule({
+			inject: [],
+			useFactory: () => ({
+				name: "First",
+				providers: { configuredGlobalAnswer: 42 },
+				exports: ["configuredGlobalAnswer"],
+			}),
+		});
+		const second = configureModule({
+			inject: ["configuredGlobalAnswer"],
+			useFactory: (answer) => ({
+				name: "Second",
+				providers: { doubledAnswer: 2 * answer },
+				exports: ["doubledAnswer"],
+			}),
+		});
+		const context = await create(
+			{ name: "App" },
+			{ globalModules: [first, second] },
+		);
+		try {
+			expect(context.scope.resolve("doubledAnswer")).toBe(84);
+		} finally {
+			await context.close();
+		}
+
+		await expect(
+			create({ name: "App" }, { globalModules: [second, first] }),
+		).rejects.toThrow(ERRORS.ModuleConfigurationDependencyNotFoundError);
 	});
 
 	it("wires configured globals into ordinary modules", async () => {

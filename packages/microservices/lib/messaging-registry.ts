@@ -3,6 +3,7 @@ import type { DevtoolsConnectionMetadata } from "awilixify/devtools";
 import type {
 	MessageHandler,
 	MessagingAdapter,
+	SubscriptionConnection,
 	SubscriptionHandler,
 } from "./adapter.js";
 import * as ERRORS from "./errors.js";
@@ -70,6 +71,10 @@ export class MessagingRegistry<TConnection = unknown>
 
 	get connection(): TConnection {
 		return this.adapter.connection;
+	}
+
+	get subscriptionConnection(): SubscriptionConnection {
+		return this.adapter.subscriptionConnection;
 	}
 
 	async subscribe(subscription: Subscription): Promise<void> {

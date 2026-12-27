@@ -6,6 +6,7 @@ export interface RouteRegistration {
 }
 
 export interface RouteSchema {
+	operationId?: string;
 	body?: unknown;
 	querystring?: unknown;
 	params?: unknown;
@@ -37,7 +38,7 @@ export class OpenAPIBuilder {
 	): void {
 		this.routes.push({
 			method: method.toLowerCase(),
-			operationId: handlerName,
+			operationId: schema.operationId ?? handlerName,
 			path,
 			schema,
 		});

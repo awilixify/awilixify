@@ -1,7 +1,10 @@
 import type { ConnectionUrl } from "amqp-connection-manager";
 import { describe, expect, it } from "vitest";
 import { InvalidMicroservicesOptionsError } from "../../lib/errors.js";
-import { getRabbitConnectionId } from "../../lib/rabbitmq/connection-id.js";
+import {
+	getRabbitConnectionId,
+	getRabbitConnectionVhost,
+} from "../../lib/rabbitmq/connection-id.js";
 
 describe("RabbitMQ connection identity", () => {
 	it.each<[string, ConnectionUrl, ConnectionUrl]>([
@@ -93,6 +96,38 @@ describe("RabbitMQ connection identity", () => {
 		expect(getRabbitConnectionId({ urls: [first, second] })).not.toBe(
 			getRabbitConnectionId({ urls: first }),
 		);
+	});
+
+	it("reports the default vhost and decodes a vhost shared by failover endpoints", () => {
+		expect(getRabbitConnectionVhost({ urls: "amqp://rabbit.example" })).toBe(
+			"/",
+		);
+
+		expect(
+			getRabbitConnectionVhost({
+				urls: [
+					"amqp://alice:secret@first.example/team%2Forders",
+					{ hostname: "second.example", vhost: "team/orders" },
+				],
+			}),
+		).toBe("team/orders");
+	});
+
+	it("does not guess a vhost for mixed or dynamically discovered endpoints", () => {
+		expect(
+			getRabbitConnectionVhost({
+				urls: ["amqp://rabbit.example/team", "amqp://rabbit.example/orders"],
+			}),
+		).toBeUndefined();
+
+		expect(
+			getRabbitConnectionVhost({
+				urls: "amqp://placeholder/team",
+				connectionOptions: {
+					findServers: async () => ["amqp://discovered/orders"],
+				},
+			}),
+		).toBeUndefined();
 	});
 
 	it("requires an explicit identity for dynamically discovered servers", () => {

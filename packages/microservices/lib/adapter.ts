@@ -21,12 +21,19 @@ export type SubscriptionTarget<
 	TNative = unknown,
 > = { bindings: readonly TBinding[] } | { native: TNative };
 
+export type SubscriptionConnection = {
+	readonly id: string;
+	readonly vhost?: string;
+};
+
 /** Runtime boundary. Each adapter validates its own bindings and options. */
 export interface MessagingAdapter<TConnection = unknown> {
 	/** Native client. The integration owns its lifecycle. */
 	readonly connection: TConnection;
 	/** Optional devtools correlation support. */
 	readonly devtoolsMetadata?: DevtoolsConnectionMetadata;
+	/** Logical connection identity used when reporting subscriptions. */
+	readonly subscriptionConnection: SubscriptionConnection;
 	/** Wait for the connection and subscriptions registered before this call to be ready. */
 	ready?(): Promise<void>;
 	publish(

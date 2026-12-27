@@ -70,15 +70,6 @@ DevtoolsModule({
 The API exposes application structure and invocation capabilities. Keep it
 disabled in production and do not expose it to untrusted networks.
 
-## AI trace-debugging skill
-
-The trace-debugging skill and its installer are distributed by
-[`@awilixify/cli`](https://github.com/awilixify/awilixify-cli#devtools-ai-skill):
-
-```sh
-npx @awilixify/cli devtools init-ai
-```
-
 ## Cross-service traces
 
 Every service keeps its own qualified trace record ID while related records
