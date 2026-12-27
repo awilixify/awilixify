@@ -1,6 +1,6 @@
 {
 	"name": "@awilixify/devtools",
-	"version": "0.2.5",
+	"version": "0.2.6",
 	"description": "Developer tools for inspecting Awilixify module graphs, routes, traces, and provider impact.",
 	"keywords": [
 		"awilixify",
