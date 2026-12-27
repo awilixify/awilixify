@@ -68,13 +68,15 @@ export type ModuleDecoratorMetadata = {
 	initializers: readonly [string, () => Initializer<any, boolean>][];
 };
 
+type ModuleGraphRegistration = {
+	module: InternalModuleLike;
+	scope: Awilix.AwilixContainer;
+	importedModules: readonly InternalModuleLike[];
+};
+
 export interface GraphCollector {
 	addGlobalModules(modules: readonly InternalModuleLike[]): void;
-	registerModule(input: {
-		module: InternalModuleLike;
-		scope: Awilix.AwilixContainer;
-		importedModules: readonly InternalModuleLike[];
-	}): string;
+	registerModule(input: ModuleGraphRegistration): string;
 	collectModuleRoutes(metadata: ModuleDecoratorMetadata): void;
 }
 
@@ -91,4 +93,9 @@ export interface DevtoolsProcessor {
 
 export type DevtoolsProcessorRef = {
 	current?: DevtoolsProcessor;
+	// Resolving configured globals can register modules and discover routes before devtools attaches.
+	pendingGraph?: {
+		modules: Map<InternalModuleLike, ModuleGraphRegistration>;
+		routes: ModuleDecoratorMetadata[];
+	};
 };

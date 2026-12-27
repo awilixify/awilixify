@@ -1,21 +1,12 @@
 import type * as Awilix from "awilix";
 import type { LifetimeType } from "awilix";
 import {
-	OPERATION_CALL_DECORATOR_STATE_TOKEN,
-	OPERATION_PUBLISH_DECORATOR_STATE_TOKEN,
-	resolveDecoratorState,
-} from "awilixify";
-import {
 	hasUseClass,
 	type InternalModuleLike as M,
 	type ModuleDecoratorMetadata,
 } from "awilixify/devtools";
 import type { Deps } from "../devtools.module.js";
-import type {
-	ModuleGraphEdge,
-	ModuleGraphEntrypoint,
-	ModuleGraphOperationRef,
-} from "../dtos/index.js";
+import type { ModuleGraphEdge, ModuleGraphEntrypoint } from "../dtos/index.js";
 import { ModuleGraphProviderCollector } from "./provider-collector.js";
 import { ModuleGraphRouteCollector } from "./route-collector.js";
 import type { ModuleGraphInternal, ModuleGraphNodeInternal } from "./types.js";
@@ -154,78 +145,6 @@ export class ModuleGraphCollector {
 		return id;
 	}
 
-	private getCalledOperations(module: M): ModuleGraphOperationRef[] {
-		const operationById = new Map<string, ModuleGraphOperationRef>();
-
-		for (const registration of Object.values(module.providers ?? {})) {
-			const providerClass = hasUseClass(registration)
-				? registration.useClass
-				: registration;
-
-			if (typeof providerClass !== "function") continue;
-
-			const state = resolveDecoratorState(
-				providerClass,
-				OPERATION_CALL_DECORATOR_STATE_TOKEN,
-			);
-			if (!state) continue;
-
-			for (const operationRefs of state.methods.values()) {
-				for (const operation of operationRefs) {
-					const operationKey =
-						operation.transport === "http"
-							? operation.operationId
-							: operation.type;
-					operationById.set(
-						`${operation.serviceName}:${operationKey}:${operation.transport}`,
-						operation,
-					);
-				}
-			}
-		}
-
-		return [...operationById.values()];
-	}
-
-	private getPublishedMessageTypes(module: M): string[] {
-		const messageTypes = new Set<string>();
-
-		for (const providerClass of this.getModuleClassTargets(module.providers)) {
-			const state = resolveDecoratorState(
-				providerClass,
-				OPERATION_PUBLISH_DECORATOR_STATE_TOKEN,
-			);
-			if (!state) continue;
-
-			for (const operations of state.methods.values()) {
-				for (const operation of operations) {
-					messageTypes.add(operation.type);
-				}
-			}
-		}
-
-		return [...messageTypes];
-	}
-
-	private getModuleClassTargets(
-		registrations:
-			| Readonly<Record<string, unknown>>
-			| readonly unknown[]
-			| undefined,
-	): unknown[] {
-		const values = Array.isArray(registrations)
-			? registrations
-			: Object.values(registrations ?? {});
-
-		return values.flatMap((registration) => {
-			const target = hasUseClass(registration)
-				? registration.useClass
-				: registration;
-
-			return typeof target === "function" ? [target] : [];
-		});
-	}
-
 	private addEdge(from: M, to: M, type: ModuleGraphEdge["type"]): void {
 		const edge = {
 			from: this.getOrCreateModule(from),
@@ -292,10 +211,6 @@ export class ModuleGraphCollector {
 			consumers: [],
 			callers: [],
 			routes: [],
-			ownOperationIds: [],
-			calledOperations: this.getCalledOperations(module),
-			publishedMessageTypes: this.getPublishedMessageTypes(module),
-			subscribedMessages: [],
 			impact: {
 				added: [],
 				affected: [],

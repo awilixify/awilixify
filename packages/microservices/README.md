@@ -88,7 +88,8 @@ Import `OrdersMessaging` into the Awilixify module containing your consumers and
 - Use `@onMessage(OrderCreated, options)` for one contract, or an array for several contracts on one queue.
 - Separate queues receive independent copies. Application instances using the same queue compete for deliveries. Within one integration, give separate handlers distinct queue names.
 - `publishOptions` and `subscribeOptions` can supply factory or feature-module defaults. Per-call and per-subscription options override them. Options are shallowly merged. `queueName` and `pattern` must be set on individual subscriptions, not in defaults.
-- For separate brokers, create separate factories and import their integrations into separate feature-module scopes. Set `clientKey` to change the default `rabbitMq` dependency name.
+- For separate brokers, create separate factories and import their integrations into separate feature-module scopes. Set `clientKey` on the factory to change its default dependency name, or on a feature module to override that default for just that module.
+- For a publish-only feature, set `exportInitializer: false` so importing it does not also wire `@onMessage` handlers. You can import several publish-only features into the same scope when they use distinct `clientKey` values.
 
 ### Message-owned queues
 
@@ -176,3 +177,19 @@ Message arrays and topic patterns work the same way as decorators. Registration 
 - Adapter `publishTimeoutMs` defaults to 10 seconds; per-publication `timeout` overrides it. Disconnected publications buffer in memory, not durable storage.
 - Factory `maxMessageSizeBytes` optionally limits encoded payload size. Oversized incoming messages are rejected without requeue.
 - `app.close()` drains active handlers and publications before closing connections. Factory `gracefulTimeout` defaults to 10 seconds; `gracefulShutdown: false` closes immediately.
+
+### TypeBox payload schemas
+
+Install `@sinclair/typebox` in the app and import `messageWithSchema` from the optional TypeBox entry point. Pass the schema and the contract returned by the transport's `defineMessage`:
+
+```ts
+import { messageWithSchema } from "@awilixify/microservices/typebox";
+import { Type } from "@sinclair/typebox";
+
+export class OrderCreated extends messageWithSchema(
+  Type.Object({ id: Type.String({ minLength: 1 }) }),
+  OrdersExchange.defineMessage({ routingKey: "orders.created" }),
+) {}
+```
+
+The helper infers `{ id: string }` and keeps the original schema on `OrderCreated.schema` for tools such as AsyncAPI. It does not validate data. To validate incoming messages, use the existing `validate` factory option with TypeBox's `Value.Check` and throw on failure.

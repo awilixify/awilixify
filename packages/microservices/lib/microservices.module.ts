@@ -5,7 +5,10 @@ import {
 	type ModuleDef,
 } from "awilixify";
 import type { AdapterDefinition } from "./adapter.js";
-import { createMessageInitializer } from "./message.initializer.js";
+import {
+	createMessageInitializer,
+	type MessageSubscriptionDescription,
+} from "./message.initializer.js";
 import type {
 	MessageConstructor,
 	PublishOptionsOf,
@@ -39,6 +42,10 @@ export type MicroservicesOptions<
 	publishOptions?: Partial<NoInfer<TPublishOptions>>;
 	/** Exported dependency name. Defaults to the adapter's defaultClientKey. */
 	clientKey?: TKey;
+	/** Stable logical connection name for exported message contracts. */
+	connectionName?: string;
+	/** Report each concrete @onMessage binding once its local subscription is registered. */
+	onConsumerDiscovered?: (consumer: MessageSubscriptionDescription) => void;
 	/** Wait for connection and registered consumer setup during initialization. Defaults to false. */
 	waitForReady?: boolean;
 	/** Readiness timeout in milliseconds. Defaults to 10 seconds. */
@@ -70,6 +77,7 @@ type FeatureDef<
 	TKey extends string,
 	TTransport extends string,
 	TConsumable extends readonly MessageConstructor[],
+	TExportInitializer extends boolean,
 > = {
 	providers: {
 		publishableMessages: TMessages;
@@ -90,7 +98,9 @@ type FeatureDef<
 		MessagingClient<TMessages, TConnection, TConsumable, TTransport>
 	>;
 	exportKeys: [TKey];
-	initializerExportKeys: [`messaging:${TTransport}`];
+	initializerExportKeys: TExportInitializer extends false
+		? []
+		: [`messaging:${TTransport}`];
 };
 
 export type MessagingModule<
@@ -99,7 +109,17 @@ export type MessagingModule<
 	TKey extends string,
 	TTransport extends string,
 	TConsumable extends readonly MessageConstructor[],
-> = Module<FeatureDef<TMessages, TConnection, TKey, TTransport, TConsumable>>;
+	TExportInitializer extends boolean = true,
+> = Module<
+	FeatureDef<
+		TMessages,
+		TConnection,
+		TKey,
+		TTransport,
+		TConsumable,
+		TExportInitializer
+	>
+>;
 
 export type MessagingModuleConfig<
 	TTransport extends string = string,
@@ -110,6 +130,10 @@ export type MessagingModuleConfig<
 	TConsumable extends
 		readonly MessageConstructor<TTransport>[] = readonly MessageConstructor<TTransport>[],
 > = {
+	/** Override the factory's exported dependency name for this module. */
+	clientKey?: string;
+	/** Set to false for publish-only imports that shouldn't wire consumer handlers. */
+	exportInitializer?: boolean;
 	publishable: TPublishable;
 	consumable: TConsumable;
 	publishOptions?: Partial<
@@ -128,9 +152,24 @@ export type MicroservicesModuleFactory<
 > = <
 	const TPublishable extends Record<string, MessageConstructor<TTransport>>,
 	const TConsumable extends readonly MessageConstructor<TTransport>[],
+	const TClientKey extends string | undefined = undefined,
+	const TExportInitializer extends boolean = true,
 >(
-	config: MessagingModuleConfig<TTransport, TPublishable, TConsumable>,
-) => MessagingModule<TPublishable, TConnection, TKey, TTransport, TConsumable>;
+	config: MessagingModuleConfig<TTransport, TPublishable, TConsumable> & {
+		clientKey?: TClientKey;
+		exportInitializer?: TExportInitializer;
+	} & (undefined extends TClientKey ? unknown : { clientKey: TClientKey }) &
+		(true extends TExportInitializer
+			? unknown
+			: { exportInitializer: TExportInitializer }),
+) => MessagingModule<
+	TPublishable,
+	TConnection,
+	NoInfer<TClientKey extends string ? TClientKey : TKey>,
+	TTransport,
+	TConsumable,
+	NoInfer<TExportInitializer>
+>;
 
 let nextId = 0;
 
@@ -153,7 +192,8 @@ export function createMicroservicesModuleFactory<
 ): MicroservicesModuleFactory<TConnection, TTransport, TKey> {
 	MicroservicesValidator.validateOptions(options);
 
-	const clientKey = options.clientKey ?? options.adapter.defaultClientKey;
+	const defaultClientKey =
+		options.clientKey ?? options.adapter.defaultClientKey;
 
 	const root = createModule<RootDef<TConnection>>({
 		name: `MicroservicesRootModule_${++nextId}`,
@@ -176,30 +216,23 @@ export function createMicroservicesModuleFactory<
 
 	const MessageInitializer = createMessageInitializer(
 		options.adapter.transport,
+		options.onConsumerDiscovered,
+		options.connectionName,
 	);
 	const initializerKey = `messaging:${options.adapter.transport}`;
 
-	return function MicroservicesModule<
-		const TPublishable extends Record<string, MessageConstructor<TTransport>>,
-		const TConsumable extends readonly MessageConstructor<TTransport>[],
-	>(config: MessagingModuleConfig<TTransport, TPublishable, TConsumable>) {
+	function buildFeature(config: MessagingModuleConfig): AnyModule {
 		MicroservicesValidator.validateFeature(config, options.adapter.transport);
+		const clientKey = config.clientKey ?? defaultClientKey;
 
-		const module: AnyModule = {
+		return {
 			name: `MicroservicesModule_${++nextId}`,
 			imports: [root],
 			providerOptions: {
 				injector: (container) => ({
 					// Resolve lazily so constructing the client itself does not recurse.
 					get messagingClient() {
-						return container.resolve<
-							MessagingClient<
-								TPublishable,
-								TConnection,
-								TConsumable,
-								TTransport
-							>
-						>(clientKey);
+						return container.resolve(clientKey);
 					},
 				}),
 			},
@@ -215,26 +248,21 @@ export function createMicroservicesModuleFactory<
 					...config.publishOptions,
 				},
 				[clientKey]: {
-					useClass: MessagingClient<
-						TPublishable,
-						TConnection,
-						TConsumable,
-						TTransport
-					>,
+					useClass: MessagingClient,
 					lifetime: "SINGLETON",
 				},
 			},
 			exports: [clientKey],
 			initializers: { [initializerKey]: MessageInitializer },
-			initializerExports: [initializerKey],
+			initializerExports:
+				config.exportInitializer === false ? [] : [initializerKey],
 		};
-		// Computed provider keys widen to string; preserve the inferred client key in the public module type.
-		return module as unknown as MessagingModule<
-			TPublishable,
-			TConnection,
-			TKey,
-			TTransport,
-			TConsumable
-		>;
-	};
+	}
+
+	// Computed provider keys widen to string in the runtime module.
+	return buildFeature as MicroservicesModuleFactory<
+		TConnection,
+		TTransport,
+		TKey
+	>;
 }

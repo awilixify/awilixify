@@ -8,11 +8,26 @@ import {
 	type ConsumerMetadata,
 	type DevtoolsConnectionMetadata,
 } from "awilixify/devtools";
-import type { MessageHandler } from "./adapter.js";
+import type { MessageHandler, SubscriptionConnection } from "./adapter.js";
+import type { MessageBinding, MessageConstructor } from "./message.js";
+import type { MessagingRegistry } from "./messaging-registry.js";
 import {
 	type SubscriptionMetadata,
 	subscriptionState,
 } from "./subscription.state.js";
+
+/** A registered message contract, independent of any docs or code generator. */
+export type MessageSubscriptionDescription = {
+	methodName: string;
+	operationId?: string;
+	operationTags?: readonly string[];
+	connection: SubscriptionConnection & { readonly name: string };
+	/** The message contract's binding for its adapter. */
+	binding: MessageBinding;
+	schema?: MessageConstructor["schema"];
+	/** Options declared on the handler, without module defaults. */
+	options: Readonly<Record<string, unknown>>;
+};
 
 interface Subscriber {
 	readonly [CONNECTION_METADATA]?: DevtoolsConnectionMetadata | undefined;
@@ -24,18 +39,25 @@ interface Subscriber {
 }
 
 type SubscriptionToken = ReturnType<typeof subscriptionState>["token"];
+type SubscriptionRegistry = Pick<MessagingRegistry, "subscriptionConnection">;
 
 // Bind the shared initializer to a transport's metadata token so different transports can coexist in one module.
 export function createMessageInitializer(
 	transport: string,
+	onConsumerDiscovered?: (consumer: MessageSubscriptionDescription) => void,
+	connectionName?: string,
 ): new (
 	messagingClient: Subscriber,
+	messagingRegistry: SubscriptionRegistry,
 ) => Initializer<SubscriptionToken> {
 	const { token } = subscriptionState(transport);
 
 	return class MessageInitializer extends Initializer<SubscriptionToken> {
 		readonly token = token;
-		constructor(private readonly messagingClient: Subscriber) {
+		constructor(
+			private readonly messagingClient: Subscriber,
+			private readonly messagingRegistry: SubscriptionRegistry,
+		) {
 			super();
 		}
 
@@ -45,7 +67,7 @@ export function createMessageInitializer(
 			const input = context.metadata?.input;
 
 			// TODO: Describe native exchange consumers once devtools supports topic-pattern matching.
-			if (!Array.isArray(input)) return [];
+			if (!input || "kind" in input) return [];
 
 			const connection = this.messagingClient[CONNECTION_METADATA];
 
@@ -72,6 +94,25 @@ export function createMessageInitializer(
 					await context.invoke(payload, messageContext);
 				},
 			);
+
+			if (!onConsumerDiscovered || "kind" in metadata.input) return;
+
+			const connection = {
+				...this.messagingRegistry.subscriptionConnection,
+				name: connectionName ?? "default",
+			};
+
+			for (const message of metadata.input) {
+				onConsumerDiscovered({
+					connection,
+					methodName: String(context.methodName),
+					operationId: metadata.operationIds?.get(message),
+					operationTags: metadata.operationTags,
+					binding: message.binding,
+					schema: message.schema,
+					options: metadata.options,
+				});
+			}
 		}
 	};
 }

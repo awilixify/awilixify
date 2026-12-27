@@ -1,3 +1,4 @@
+import { Type } from "@sinclair/typebox";
 import { createModule, type ModuleDef } from "awilixify";
 import { getConnectionMetadata } from "awilixify/devtools";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -6,6 +7,7 @@ import * as ERRORS from "../lib/errors.js";
 import { createMessageInitializer } from "../lib/message.initializer.js";
 import type { MessagingRegistry } from "../lib/messaging-registry.js";
 import { onRabbitExchange } from "../lib/rabbitmq/index.js";
+import { messageWithSchema } from "../lib/typebox.js";
 import { createAppFixture } from "./helpers/create-app.js";
 import {
 	createMessagingFixture,
@@ -22,13 +24,16 @@ afterEach(closeApps);
 
 describe("factory and feature modules", () => {
 	it.each(["auditRabbit", "messagingClient"] as const)(
-		"wires the initializer to the custom client key %s",
+		"wires the initializer to the feature client key %s",
 		async (clientKey) => {
-			const { MicroservicesModule } = createMessagingFixture(undefined, {
+			const { MicroservicesModule } = createMessagingFixture();
+			const feature = MicroservicesModule({
 				clientKey,
+				publishable: {},
+				consumable: [],
 			});
-			const feature = MicroservicesModule({ publishable: {}, consumable: [] });
 			class Consumer {
+				// Exchange patterns subscribe directly, without a registered consumable message.
 				@onRabbitExchange(OrdersExchange, { queueName: "audit", pattern: "#" })
 				handle() {}
 			}
@@ -47,6 +52,27 @@ describe("factory and feature modules", () => {
 				"messaging:rabbitmq",
 			]);
 			expect(subscribe).toHaveBeenCalledOnce();
+		},
+	);
+
+	it("does not export the messaging initializer when disabled", () => {
+		const { MicroservicesModule } = createMessagingFixture();
+		const feature = MicroservicesModule({
+			exportInitializer: false,
+			publishable: {},
+			consumable: [OrderCreated],
+		});
+
+		expect(feature.initializerExports).toEqual([]);
+	});
+
+	it.each(["", "publishOptions"])(
+		"rejects invalid feature client key %j",
+		(clientKey) => {
+			const { MicroservicesModule } = createMessagingFixture();
+			expect(() =>
+				MicroservicesModule({ clientKey, publishable: {}, consumable: [] }),
+			).toThrow(ERRORS.InvalidMicroservicesOptionsError);
 		},
 	);
 
@@ -222,7 +248,10 @@ describe("factory and feature modules", () => {
 it("omits devtools consumers when metadata is absent", () => {
 	const MessageInitializer = createMessageInitializer("rabbitmq");
 	const subscribe = vi.fn(async () => {});
-	const initializer = new MessageInitializer({ subscribe });
+	const initializer = new MessageInitializer(
+		{ subscribe },
+		{ subscriptionConnection: { id: "rabbitmq" } },
+	);
 	const context = {
 		target: class Consumer {},
 		methodName: "handle",
@@ -261,3 +290,81 @@ it("exposes connection metadata and a working consumer ID resolver", async () =>
 		OrderCreated,
 	);
 });
+
+it("retains the transport binding and exposes the schema without validating", () => {
+	const schema = Type.Object({ id: Type.String({ minLength: 1 }) });
+	const Message = messageWithSchema(schema, OrderCreated);
+	const message = new Message({ id: "" });
+
+	expect(Message.binding).toBe(OrderCreated.binding);
+	expect(Message.schema).toBe(schema);
+	expect(message.binding).toBe(Message.binding);
+	expect(message.payload).toEqual({ id: "" });
+});
+
+it.each([undefined, "warehouse-events"])(
+	"reports subscription details with connection name %s",
+	async (connectionName) => {
+		const onConsumerDiscovered = vi.fn();
+		const fixture = fakeAdapter();
+		const connection = { id: "warehouse-broker", vhost: "warehouse" };
+
+		Object.assign(fixture.adapter, { subscriptionConnection: connection });
+
+		const { MicroservicesModule } = createMessagingFixture(fixture, {
+			connectionName,
+			onConsumerDiscovered,
+		});
+
+		const OrderWithSchema = messageWithSchema(
+			Type.Object({ id: Type.String() }),
+			OrderCreated,
+		);
+		const feature = MicroservicesModule({
+			publishable: {},
+			consumable: [OrderWithSchema, PaymentReceived],
+		});
+		class Consumer {
+			@onMessage([OrderWithSchema, PaymentReceived], {
+				queueName: "orders",
+				operationIds: [[PaymentReceived, "publishPaymentReceived"]],
+				operationTags: ["orders", "orders"],
+			})
+			handle() {}
+		}
+
+		const application = app({ imports: [feature], controllers: [Consumer] });
+
+		expect(onConsumerDiscovered).not.toHaveBeenCalled();
+
+		await application.init();
+
+		expect(fixture.adapter.subscribe).toHaveBeenCalledWith(
+			expect.anything(),
+			{ queueName: "orders" },
+			expect.any(Function),
+		);
+		expect(onConsumerDiscovered).toHaveBeenNthCalledWith(1, {
+			connection: { ...connection, name: connectionName ?? "default" },
+			binding: expect.objectContaining({
+				exchange: expect.objectContaining({
+					options: { autoDelete: false, durable: true },
+				}),
+			}),
+			methodName: "handle",
+			operationId: undefined,
+			operationTags: ["orders"],
+			schema: OrderWithSchema.schema,
+			options: { queueName: "orders" },
+		});
+		expect(onConsumerDiscovered).toHaveBeenNthCalledWith(2, {
+			connection: { ...connection, name: connectionName ?? "default" },
+			binding: PaymentReceived.binding,
+			methodName: "handle",
+			operationId: "publishPaymentReceived",
+			operationTags: ["orders"],
+			schema: undefined,
+			options: { queueName: "orders" },
+		});
+	},
+);

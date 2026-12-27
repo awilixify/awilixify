@@ -39,10 +39,18 @@ type HandlerDecorator<P, C> = <TThis, TReturn>(
 	>,
 ) => void;
 
+type OperationMetadataOptions<M extends MessageConstructor> = {
+	/** Override the AsyncAPI operation ID for a message in this handler. */
+	operationIds?: readonly (readonly [message: M, operationId: string])[];
+	/** AsyncAPI tags applied to each operation for this handler. */
+	operationTags?: readonly string[];
+};
+
 type ExactMessageOptions<TInput extends MessageInput> = Omit<
 	Partial<SubscribeOptionsOf<NoInfer<MessageOf<TInput>>>>,
 	"pattern"
-> & { pattern?: never } & RabbitQueueOwnershipOptions<NoInfer<TInput>>;
+> & { pattern?: never } & RabbitQueueOwnershipOptions<NoInfer<TInput>> &
+	OperationMetadataOptions<NoInfer<MessageOf<TInput>>>;
 
 // *****************************************************************************
 // RabbitMQ-only topic patterns
@@ -92,7 +100,8 @@ export function onMessage<
 		Partial<SubscribeOptionsOf<NoInfer<MessageOf<TInput>>>>,
 		"pattern"
 	> &
-		RabbitPatternOptions<TInput, TPattern>,
+		RabbitPatternOptions<TInput, TPattern> &
+		OperationMetadataOptions<NoInfer<MessageOf<TInput>>>,
 ): HandlerDecorator<
 	PatternEvent<MessageOf<TInput>>,
 	ContextOf<MessageOf<TInput>>
@@ -113,7 +122,8 @@ export function onMessage<const TInput extends MessageInput>(
 
 export function onMessage(
 	input: MessageInput,
-	options?: Readonly<Record<string, unknown>>,
+	options?: Readonly<Record<string, unknown>> &
+		OperationMetadataOptions<MessageConstructor>,
 ) {
 	const messages: readonly MessageConstructor[] = Array.isArray(input)
 		? [...input]
@@ -125,6 +135,37 @@ export function onMessage(
 
 	if (typeof first !== "function")
 		throw new ERRORS.InvalidMessageConstructorError();
+
+	const {
+		operationIds: overrides,
+		operationTags: tags,
+		...subscribeOptions
+	} = options ?? {};
+
+	if (
+		tags !== undefined &&
+		(!Array.isArray(tags) ||
+			tags.some((tag) => typeof tag !== "string" || !tag.trim()))
+	) {
+		throw new Error(
+			"@onMessage operationTags must be an array of non-empty strings",
+		);
+	}
+
+	const operationTags = tags && [...new Set(tags)];
+	const operationIds = new Map(overrides);
+
+	if (operationIds.size !== (overrides?.length ?? 0))
+		throw new Error(
+			"@onMessage operationIds cannot list the same message twice",
+		);
+
+	for (const message of operationIds.keys()) {
+		if (!messages.includes(message))
+			throw new Error(
+				"@onMessage operationIds must reference subscribed messages",
+			);
+	}
 
 	const state = subscriptionState(first.binding.transport);
 
@@ -142,7 +183,9 @@ export function onMessage(
 				return {
 					// Preserve the validated non-empty tuple type required by client.subscribe().
 					input: [first, ...messages.slice(1)],
-					options: options ?? {},
+					options: subscribeOptions,
+					operationIds,
+					operationTags,
 				};
 			},
 		});

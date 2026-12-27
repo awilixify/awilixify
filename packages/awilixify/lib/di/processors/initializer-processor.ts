@@ -64,11 +64,14 @@ export class InitializerProcessor {
 
 		if (initializers.length === 0 || controllers.length === 0) return null;
 
-		this.devtoolsProcessorRef.current?.graphCollector.collectModuleRoutes({
-			module: m,
-			controllers,
-			initializers,
-		});
+		const { current, pendingGraph } = this.devtoolsProcessorRef;
+
+		if (current || pendingGraph) {
+			const metadata = { module: m, controllers, initializers };
+
+			if (current) current.graphCollector.collectModuleRoutes(metadata);
+			else pendingGraph?.routes.push(metadata);
+		}
 
 		return async (options) => {
 			const activeInitializers = this.filterActiveInitializers(

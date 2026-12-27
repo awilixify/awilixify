@@ -7,10 +7,14 @@ export type SubscriptionMetadata =
 	| {
 			input: readonly [MessageConstructor, ...MessageConstructor[]];
 			options: Readonly<Record<string, unknown>>;
+			operationIds?: ReadonlyMap<MessageConstructor, string>;
+			operationTags?: readonly string[];
 	  }
 	| {
 			input: RabbitNativeSubscription;
 			options: Partial<RabbitSubscribeOptions> & { pattern: string };
+			operationIds?: never;
+			operationTags?: never;
 	  };
 
 type SubscriptionState = ReturnType<

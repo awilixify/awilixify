@@ -12,6 +12,7 @@ on:
         type: choice
         options:
           - awilixify
+          - asyncapi
           - microservices
           - emittery
           - config

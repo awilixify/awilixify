@@ -17,6 +17,10 @@ jobs:
             node-version: 22.x
           - package: awilixify
             node-version: 24.x
+          - package: asyncapi
+            node-version: 22.x
+          - package: asyncapi
+            node-version: 24.x
           - package: microservices
             node-version: 22.x
           - package: microservices
@@ -52,6 +56,10 @@ jobs:
           - package: fastify
             node-version: 22.x
           - package: fastify
+            node-version: 24.x
+          - package: http-client
+            node-version: 22.x
+          - package: http-client
             node-version: 24.x
           - package: pino
             node-version: 22.x
@@ -117,6 +125,7 @@ jobs:
         run: |
           npm ci
           npm --prefix packages/awilixify ci
+          npm --prefix packages/asyncapi ci
           npm --prefix packages/microservices ci
           npm --prefix packages/emittery ci
           npm --prefix packages/config ci
@@ -126,6 +135,7 @@ jobs:
           npm --prefix packages/bullmq ci
           npm --prefix packages/toad-scheduler ci
           npm --prefix packages/fastify ci
+          npm --prefix packages/http-client ci
           npm --prefix packages/pino ci
           npm --prefix packages/devtools ci
           npm --prefix packages/cli ci

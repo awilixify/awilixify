@@ -76,6 +76,7 @@ export function fakeAdapter<
 
 	const adapter: MessagingAdapter<typeof connection> = {
 		connection,
+		subscriptionConnection: { id: transport },
 		ready: vi.fn(async () => {}),
 		publish: vi.fn(async () => undefined),
 		subscribe: vi.fn<MessagingAdapter<typeof connection>["subscribe"]>(),

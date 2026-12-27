@@ -21,6 +21,7 @@ const CALL_PATTERNS = new Map([
 	["emit", "events"],
 	["emitWithResult", "events"],
 	["publish", "messages"],
+	["fetch", "requests"],
 ]);
 
 export class MessagingCallerAnalyzer {
@@ -311,6 +312,7 @@ export class MessagingCallerAnalyzer {
 		const connection = client && getConnectionMetadata(client);
 		if (
 			typeof connection?.getConsumerId !== "function" ||
+			(contractsProperty === "requests" && connection.transport !== "http") ||
 			!contractsByName ||
 			!Object.hasOwn(contractsByName, contractConstructor.getName())
 		)
