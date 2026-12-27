@@ -1,9 +1,17 @@
+import { randomUUID } from "node:crypto";
 import type { BeforeShutdown, OnShutdown } from "awilixify";
 import type Emittery from "emittery";
 import type { AnyEventConstructor } from "./event-emitter.types.js";
 
 export class EventBus implements BeforeShutdown, OnShutdown {
+	readonly devtoolsMetadata = {
+		transport: "emittery" as const,
+		connectionId: randomUUID(),
+		getConsumerId: this.getConsumerId.bind(this),
+	};
+
 	private readonly keys = new WeakMap<AnyEventConstructor, symbol>();
+	private readonly consumerIds = new WeakMap<AnyEventConstructor, string>();
 	private readonly pending = new Set<Promise<void>>();
 
 	constructor(
@@ -21,6 +29,22 @@ export class EventBus implements BeforeShutdown, OnShutdown {
 		this.keys.set(eventClass, key);
 
 		return key;
+	}
+
+	getConsumerId(eventClass: AnyEventConstructor): string {
+		const existing = this.consumerIds.get(eventClass);
+
+		if (existing) return existing;
+
+		const id = JSON.stringify([
+			this.devtoolsMetadata.transport,
+			this.devtoolsMetadata.connectionId,
+			randomUUID(),
+		]);
+
+		this.consumerIds.set(eventClass, id);
+
+		return id;
 	}
 
 	emit(eventClass: AnyEventConstructor, payload: unknown): Promise<void> {

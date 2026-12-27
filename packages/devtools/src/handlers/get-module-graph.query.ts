@@ -33,9 +33,11 @@ export class GetModuleGraphQueryHandler
 		private readonly graphCollector: Deps["graphCollector"],
 		private readonly providerImpactAnalyzer: Deps["providerImpactAnalyzer"],
 		private readonly decoratorScanner: Deps["decoratorScanner"],
+		private readonly messagingCallerAnalyzer: Deps["messagingCallerAnalyzer"],
 	) {}
 
 	async executor(): Promise<Response> {
+		this.messagingCallerAnalyzer.analyze();
 		const graph = this.graphCollector.getModuleGraph();
 		const impact = await this.providerImpactAnalyzer.analyze();
 

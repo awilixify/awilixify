@@ -81,7 +81,7 @@ export class DecoratorScanner {
 
 	// Building the ts-morph project is expensive, so do it once and share it
 	// across both scans.
-	private getProject(): Project | null {
+	getProject(): Project | null {
 		if (this.project !== undefined) return this.project;
 
 		try {

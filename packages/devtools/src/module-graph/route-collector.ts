@@ -1,5 +1,6 @@
 import { resolveDecoratorState } from "awilixify";
 import {
+	type ConsumerMetadata,
 	getControllerMethodNames,
 	type InternalModuleLike as M,
 	type ModuleDecoratorMetadata,
@@ -29,8 +30,14 @@ export class ModuleGraphRouteCollector {
 		controllers,
 		initializers,
 	}: ModuleDecoratorMetadata): void {
-		for (const { controllerClass: controller } of controllers) {
-			for (const methodName of getControllerMethodNames(controller)) {
+		for (const [
+			controllerIndex,
+			{ controllerClass: controller },
+		] of controllers.entries()) {
+			for (const [methodIndex, methodName] of getControllerMethodNames(
+				controller,
+			).entries()) {
+				const handlerKey = `${controllerIndex}:${methodIndex}`;
 				for (const [initializerKey, resolveInitializer] of initializers) {
 					const initializer = resolveInitializer();
 					const decoratorState = resolveDecoratorState(
@@ -53,8 +60,17 @@ export class ModuleGraphRouteCollector {
 						decoratorState.decoratorNames.get(methodName) ?? initializerKey;
 
 					if (!isHttpEntrypoint) {
+						const consumers = initializer.describeConsumers?.({
+							target: controller,
+							methodName,
+							moduleName: module.name,
+							metadata,
+							decoratorState,
+						});
+
 						this.collectMessageSubscription(module, metadata);
-						this.addEntrypoint(module, {
+
+						const entrypointId = this.addEntrypoint(module, handlerKey, {
 							type: entrypointType,
 							label: this.formatEntrypointLabel(entrypointType, metadata),
 							controller: controller.name,
@@ -63,6 +79,8 @@ export class ModuleGraphRouteCollector {
 							decoratorName,
 							metadata: this.toJsonSafeValue(metadata),
 						});
+						this.addConsumers(module, entrypointId, consumers ?? []);
+
 						continue;
 					}
 
@@ -81,7 +99,7 @@ export class ModuleGraphRouteCollector {
 								operationId: String(methodName),
 								schema: this.getRequestSchema(httpState.schema),
 							});
-							this.addEntrypoint(module, {
+							this.addEntrypoint(module, handlerKey, {
 								type: "http",
 								label: `${method} ${path}`,
 								controller: controller.name,
@@ -144,30 +162,69 @@ export class ModuleGraphRouteCollector {
 		}
 	}
 
-	private addEntrypoint(module: M, entrypoint: ModuleGraphEntrypoint): void {
-		const id = this.options.getOrCreateModule(module);
-		const node = this.options.getModuleNode(id);
+	private addEntrypoint(
+		module: M,
+		handlerKey: string,
+		entrypoint: Omit<ModuleGraphEntrypoint, "id">,
+	): string | undefined {
+		const moduleId = this.options.getOrCreateModule(module);
+		const node = this.options.getModuleNode(moduleId);
 
 		if (!node) return;
 
-		const entrypointKey = this.getEntrypointKey(entrypoint);
-		if (
-			node.entrypoints.some(
-				(existing) => this.getEntrypointKey(existing) === entrypointKey,
-			)
-		) {
-			return;
+		// Registration positions distinguish same-named classes and symbol methods.
+		const id = [
+			moduleId,
+			"entrypoint",
+			handlerKey,
+			entrypoint.initializerKey,
+			entrypoint.type,
+			entrypoint.label,
+		]
+			.map(encodeURIComponent)
+			.join(":");
+
+		if (!node.entrypoints.some((existing) => existing.id === id)) {
+			node.entrypoints.push({ id, ...entrypoint });
 		}
 
-		node.entrypoints.push(entrypoint);
+		return id;
+	}
+
+	private addConsumers(
+		module: M,
+		entrypointId: string | undefined,
+		consumers: readonly ConsumerMetadata[],
+	): void {
+		if (!entrypointId) return;
+
+		const moduleId = this.options.getOrCreateModule(module);
+		const node = this.options.getModuleNode(moduleId);
+
+		if (!node) return;
+
+		for (const { id, transport, contracts } of consumers) {
+			if (!id || contracts.length === 0) continue;
+
+			if (
+				node.consumers.some(
+					(consumer) =>
+						consumer.id === id && consumer.entrypointId === entrypointId,
+				)
+			)
+				continue;
+
+			node.consumers.push({
+				id,
+				entrypointId,
+				transport,
+				contracts: contracts.map((contract) => this.toJsonSafeValue(contract)),
+			});
+		}
 	}
 
 	private getRouteKey(route: ModuleGraphRoute): string {
 		return `${route.method}:${route.path}:${route.controller}:${route.handler}`;
-	}
-
-	private getEntrypointKey(entrypoint: ModuleGraphEntrypoint): string {
-		return `${entrypoint.type}:${entrypoint.label}:${entrypoint.controller}:${entrypoint.handler}:${entrypoint.initializerKey}`;
 	}
 
 	private formatEntrypointLabel(type: string, metadata: unknown): string {
@@ -185,11 +242,26 @@ export class ModuleGraphRouteCollector {
 
 			seen.add(value);
 
-			const staticEntries = Object.entries(value).map(([key, item]) => [
+			const properties = new Map<string, unknown>();
+			// Message subclasses inherit their static binding from the contract factory.
+			for (
+				let target = value;
+				target !== Function.prototype;
+				target = Object.getPrototypeOf(target)
+			) {
+				if (!target) break;
+
+				for (const [key, item] of Object.entries(target)) {
+					if (!properties.has(key)) properties.set(key, item);
+				}
+			}
+
+			const staticEntries = [...properties].map(([key, item]) => [
 				key,
 				this.toJsonSafeValue(item, seen),
 			]);
 
+			seen.delete(value);
 			return {
 				name: value.name || "anonymous",
 				...Object.fromEntries(staticEntries),
@@ -205,19 +277,27 @@ export class ModuleGraphRouteCollector {
 
 			seen.add(value);
 
-			return value.map((item) => this.toJsonSafeValue(item, seen));
+			const result = value.map((item) => this.toJsonSafeValue(item, seen));
+
+			seen.delete(value);
+
+			return result;
 		}
 
 		if (seen.has(value)) return "[Circular]";
 
 		seen.add(value);
 
-		return Object.fromEntries(
+		const result = Object.fromEntries(
 			Object.entries(value).map(([key, item]) => [
 				key,
 				this.toJsonSafeValue(item, seen),
 			]),
 		);
+
+		seen.delete(value);
+
+		return result;
 	}
 
 	private getRequestSchema(schema: RouteSchema): ModuleGraphRoute["schema"] {
@@ -269,10 +349,13 @@ function getMetadataName(metadata: unknown): string | null {
 		name?: unknown;
 		queueName?: unknown;
 		routingKey?: unknown;
+		options?: { queueName?: unknown };
 	};
 
 	if (typeof value.name === "string") return value.name;
 	if (typeof value.queueName === "string") return value.queueName;
+	if (typeof value.options?.queueName === "string")
+		return value.options.queueName;
 	if (typeof value.routingKey === "string") return value.routingKey;
 
 	return null;

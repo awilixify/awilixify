@@ -1,4 +1,5 @@
 import type { AfterInit, BeforeShutdown, OnShutdown } from "awilixify";
+import type { DevtoolsConnectionMetadata } from "awilixify/devtools";
 import type {
 	MessageHandler,
 	MessagingAdapter,
@@ -20,6 +21,7 @@ type Subscription = SubscriptionInput & {
 export class MessagingRegistry<TConnection = unknown>
 	implements AfterInit, BeforeShutdown, OnShutdown
 {
+	readonly devtoolsMetadata: DevtoolsConnectionMetadata | undefined;
 	private readonly adapter: MessagingAdapter<TConnection>;
 	private readonly pending = new Set<Promise<unknown>>();
 	private state: "running" | "draining" | "stopped" | "closed" = "running";
@@ -32,6 +34,7 @@ export class MessagingRegistry<TConnection = unknown>
 		this.adapter = microservicesOptions.adapter.create({
 			maxMessageSizeBytes: microservicesOptions.maxMessageSizeBytes,
 		});
+		this.devtoolsMetadata = this.adapter.devtoolsMetadata;
 	}
 
 	async afterInit(): Promise<void> {

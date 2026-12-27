@@ -1,3 +1,8 @@
+import {
+	CONNECTION_METADATA,
+	type DevtoolsConnectionMetadata,
+	type TransportClient,
+} from "awilixify/devtools";
 import * as ERRORS from "./errors.js";
 import type {
 	ContextOf,
@@ -40,7 +45,8 @@ export class MessagingClient<
 	TConsumable extends
 		readonly MessageConstructor[] = readonly MessageConstructor[],
 	TTransport extends string = string,
-> {
+> implements TransportClient
+{
 	readonly messages: Readonly<TMessages>;
 	private readonly allowed: ReadonlySet<MessageConstructor>;
 	private readonly consumable: ReadonlySet<unknown>;
@@ -55,6 +61,10 @@ export class MessagingClient<
 		this.messages = Object.freeze({ ...publishableMessages });
 		this.allowed = new Set(Object.values(publishableMessages));
 		this.consumable = new Set(consumableMessages);
+	}
+
+	get [CONNECTION_METADATA](): DevtoolsConnectionMetadata | undefined {
+		return this.messagingRegistry.devtoolsMetadata;
 	}
 
 	/** Native connection for status/events and unmanaged operations. Do not close it yourself. */

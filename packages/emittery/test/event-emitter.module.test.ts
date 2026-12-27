@@ -1,5 +1,6 @@
 import type { Constructor } from "awilix";
 import { createModule, DIContext, type ModuleDef, Result } from "awilixify";
+import { getConnectionMetadata } from "awilixify/devtools";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import {
 	createEventEmitterModuleFactory,
@@ -383,4 +384,18 @@ describe("createEventEmitterModuleFactory", () => {
 		});
 		await expect(context.init()).rejects.toThrow("not listenable");
 	});
+});
+
+it("exposes connection metadata and a working consumer ID resolver", async () => {
+	const { emitter } = await createTestEventEmitter(orderScope);
+	const connection = getConnectionMetadata(emitter);
+
+	expect(connection).toEqual({
+		transport: "emittery",
+		connectionId: expect.stringMatching(/\S/),
+		getConsumerId: expect.any(Function),
+	});
+	expect(connection?.getConsumerId(OrderCreated)).toEqual(
+		expect.stringMatching(/\S/),
+	);
 });

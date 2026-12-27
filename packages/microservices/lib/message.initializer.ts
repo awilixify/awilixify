@@ -1,4 +1,13 @@
-import { Initializer, type InitializerContext } from "awilixify";
+import {
+	Initializer,
+	type InitializerContext,
+	type MetadataInitializerContext,
+} from "awilixify";
+import {
+	CONNECTION_METADATA,
+	type ConsumerMetadata,
+	type DevtoolsConnectionMetadata,
+} from "awilixify/devtools";
 import type { MessageHandler } from "./adapter.js";
 import {
 	type SubscriptionMetadata,
@@ -6,6 +15,7 @@ import {
 } from "./subscription.state.js";
 
 interface Subscriber {
+	readonly [CONNECTION_METADATA]?: DevtoolsConnectionMetadata | undefined;
 	subscribe(
 		input: SubscriptionMetadata["input"],
 		options: SubscriptionMetadata["options"],
@@ -27,6 +37,25 @@ export function createMessageInitializer(
 		readonly token = token;
 		constructor(private readonly messagingClient: Subscriber) {
 			super();
+		}
+
+		describeConsumers(
+			context: MetadataInitializerContext<SubscriptionToken>,
+		): readonly ConsumerMetadata[] {
+			const input = context.metadata?.input;
+
+			// TODO: Describe native exchange consumers once devtools supports topic-pattern matching.
+			if (!Array.isArray(input)) return [];
+
+			const connection = this.messagingClient[CONNECTION_METADATA];
+
+			if (!connection) return [];
+
+			return input.map((contract) => ({
+				id: connection.getConsumerId(contract),
+				transport: connection.transport,
+				contracts: [contract],
+			}));
 		}
 
 		async initialize(

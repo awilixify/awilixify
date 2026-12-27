@@ -87,6 +87,16 @@ and its upstream parent span ID, allowing the UI to bind service traces into one
 execution without relying on timestamps. Trace context is propagated through
 the standard `traceparent` header.
 
+## Static messaging connections
+
+Each caller contains `className` and one `consumerId`. Integrations generate the same matching ID independently for publishers and consumers. A caller is recorded even when no matching consumer is in the local graph. The UI connects it to every consumer with that ID; `entrypointId` distinguishes consumers sharing an ID. Neither `publications` nor consumer connection metadata is part of the graph DTO.
+
+Integration clients expose a bound `getConsumerId()` resolver through their symbol-keyed `CONNECTION_METADATA`, read with `getConnectionMetadata()`. The resolver is not an ordinary public client method; emission and publication scope checks remain in `emit()` and `publish()`. Emittery uses bus and event-constructor identity. RabbitMQ uses its endpoint-derived connection ID, exchange, exchange type, and routing key, excluding routing keys for fanout and headers exchanges. Headers exchanges use approximate exchange-level IDs, so links can include consumers whose header filters would not match at runtime. Native subscriptions are not inferred. Devtools does not interpret transport bindings or look up local consumers to generate caller IDs.
+
+This POC supports `this.field.emit(new this.field.events.Event(...))`, `emitWithResult`, and `this.field.publish(new this.field.messages.Message(...))` on constructor-injected clients in named module object literals. Imported event classes, aliases, event variables, computed expressions, unresolved calls, factory-produced callers, inherited publishing methods, and ambiguous registrations are skipped rather than guessed. Events are matched through the runtime emitter's `events` map, without resolving event types from source. Connections describe calls present in source, not proof that they execute.
+
+Source inspection shares the decorator scanner's TypeScript project and caches results. The initial scan runs synchronously and loads TypeScript type information. Existing source-file changes invalidate the cache; restart after changing registrations, adding files, or rebuilding integration declarations. Without a source `tsconfig.json`, static connections are unavailable.
+
 ## UI
 
 The web interface is distributed independently as

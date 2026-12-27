@@ -1,4 +1,9 @@
-import { Initializer, type InitializerContext } from "awilixify";
+import {
+	Initializer,
+	type InitializerContext,
+	type MetadataInitializerContext,
+} from "awilixify";
+import type { ConsumerMetadata } from "awilixify/devtools";
 import type { Deps } from "./event-emitter.module.js";
 import { ON_EVENT_METADATA_TOKEN } from "./on-event.decorator.js";
 
@@ -12,6 +17,18 @@ export class EventListenerInitializer extends Initializer<EventToken> {
 		private readonly listenableEvents: Deps["listenableEvents"],
 	) {
 		super();
+	}
+
+	describeConsumers(
+		context: MetadataInitializerContext<EventToken>,
+	): readonly ConsumerMetadata[] {
+		return [
+			{
+				id: this.eventBus.getConsumerId(context.metadata),
+				transport: this.eventBus.devtoolsMetadata.transport,
+				contracts: [context.metadata],
+			},
+		];
 	}
 
 	initialize(context: InitializerContext<EventToken>): void {

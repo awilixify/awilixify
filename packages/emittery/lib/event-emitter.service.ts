@@ -1,4 +1,9 @@
 import { Result } from "awilixify";
+import {
+	CONNECTION_METADATA,
+	type DevtoolsConnectionMetadata,
+	type TransportClient,
+} from "awilixify/devtools";
 import type { Deps } from "./event-emitter.module.js";
 import type {
 	AnyEventConstructor,
@@ -24,7 +29,8 @@ type EventErrorFromInstance<TEvent extends Event<unknown, Error, unknown>> =
 export class EventEmitter<
 	TEmittable extends Record<string, AnyEventConstructor>,
 	TValidationError extends Error = never,
-> {
+> implements TransportClient
+{
 	public readonly events: TEmittable;
 	private readonly emittableEventConstructors: readonly AnyEventConstructor[];
 
@@ -38,6 +44,10 @@ export class EventEmitter<
 	) {
 		this.events = this.emittableEvents;
 		this.emittableEventConstructors = Object.values(emittableEvents);
+	}
+
+	public get [CONNECTION_METADATA](): DevtoolsConnectionMetadata {
+		return this.eventBus.devtoolsMetadata;
 	}
 
 	public async emit<

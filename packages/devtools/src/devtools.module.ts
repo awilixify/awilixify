@@ -20,6 +20,7 @@ import {
 } from "./handlers/index.js";
 import { ModuleGraphCollector } from "./module-graph/collector.js";
 import { DecoratorScanner } from "./module-graph/decorator-scanner.js";
+import { MessagingCallerAnalyzer } from "./module-graph/messaging-caller-analyzer.js";
 import { ProviderImpactAnalyzer } from "./provider-impact/analyzer.js";
 import { Tracer } from "./trace/tracer.js";
 
@@ -53,6 +54,7 @@ export type DevtoolsModuleDef = ModuleDef<{
 		graphCollector: ModuleGraphCollector;
 		providerImpactAnalyzer: ProviderImpactAnalyzer;
 		decoratorScanner: DecoratorScanner;
+		messagingCallerAnalyzer: MessagingCallerAnalyzer;
 		[AWILIXIFY_DEVTOOLS_PROCESSOR]: DevtoolsProcessor;
 		devtoolsServer: DevtoolsServer;
 		tracer: Tracer;
@@ -99,6 +101,7 @@ export const DevtoolsModule = (options: DevtoolsOptions) => {
 			graphCollector: ModuleGraphCollector,
 			providerImpactAnalyzer: ProviderImpactAnalyzer,
 			decoratorScanner: DecoratorScanner,
+			messagingCallerAnalyzer: MessagingCallerAnalyzer,
 			tracer: Tracer,
 			[AWILIXIFY_DEVTOOLS_PROCESSOR]: {
 				useClass: DevtoolsProcessor,

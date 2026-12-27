@@ -7,6 +7,7 @@ import {
 	connect,
 } from "amqp-connection-manager";
 import type { Channel, ConsumeMessage, Message } from "amqplib";
+import type { DevtoolsConnectionMetadata } from "awilixify/devtools";
 import type {
 	AdapterDefinition,
 	AdapterOptions,
@@ -15,6 +16,8 @@ import type {
 	SubscriptionTarget,
 } from "../adapter.js";
 import * as SHARED_ERRORS from "../errors.js";
+import type { MessageConstructor } from "../message.js";
+import { getRabbitConnectionId } from "./connection-id.js";
 import * as ERRORS from "./errors.js";
 import type {
 	RabbitBinding,
@@ -32,6 +35,8 @@ const RETURN_ID_HEADER = "x-awilixify-publish-id";
 export type RabbitMqOptions = {
 	urls: ConnectionUrl | ConnectionUrl[];
 	connectionOptions?: AmqpConnectionManagerOptions;
+	/** Logical broker identity for routing metadata(devtools). Defaults to getRabbitConnectionId. */
+	connectionId?: (options: RabbitMqOptions) => string;
 	/** Bounds each publication, including exchange setup. Defaults to 10 seconds. */
 	publishTimeoutMs?: number;
 	/** Error observer. Throwing from it never changes delivery handling. */
@@ -75,6 +80,7 @@ export function rabbitmq(
 }
 
 class RabbitAdapter implements MessagingAdapter<AmqpConnectionManager> {
+	readonly devtoolsMetadata: DevtoolsConnectionMetadata;
 	private readonly publisher: ChannelWrapper;
 	private readonly publishSetups = new Map<string, Promise<void>>();
 	private readonly subscriptions: Subscription[] = [];
@@ -90,6 +96,16 @@ class RabbitAdapter implements MessagingAdapter<AmqpConnectionManager> {
 		private readonly options: RabbitMqOptions,
 		private readonly adapterOptions: AdapterOptions,
 	) {
+		const connectionId = (options.connectionId ?? getRabbitConnectionId)(
+			options,
+		);
+		RabbitValidator.validateConnectionId(connectionId);
+		this.devtoolsMetadata = {
+			transport: RABBITMQ_TRANSPORT,
+			connectionId,
+			getConsumerId: this.getConsumerId.bind(this),
+		};
+
 		this.publisher = connection.createChannel({
 			// Await broker acceptance, not just a client write;
 			confirm: true,
@@ -115,6 +131,22 @@ class RabbitAdapter implements MessagingAdapter<AmqpConnectionManager> {
 		connection.on("disconnect", ({ err }) => {
 			if (err) report(options, err);
 		});
+	}
+
+	private getConsumerId(message: MessageConstructor): string {
+		const rabbit = message.binding as RabbitBinding;
+		// Headers IDs are exchange-level approximations until header filters and
+		// per-publication headers are modeled; graph links may overstate delivery.
+		const ignoresRoutingKey =
+			rabbit.exchange.type === "fanout" || rabbit.exchange.type === "headers";
+
+		return JSON.stringify([
+			RABBITMQ_TRANSPORT,
+			this.devtoolsMetadata.connectionId,
+			rabbit.exchange.name,
+			rabbit.exchange.type,
+			ignoresRoutingKey ? "" : rabbit.routingKey,
+		]);
 	}
 
 	async ready(): Promise<void> {

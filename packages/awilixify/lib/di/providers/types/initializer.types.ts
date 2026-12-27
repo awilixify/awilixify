@@ -1,4 +1,5 @@
 import type { Constructor } from "awilix";
+import type { ConsumerMetadata } from "../../../devtools/index.js";
 import type {
 	AnyDecoratorToken,
 	DecoratorExecutionContext,
@@ -26,6 +27,10 @@ export abstract class Initializer<
 > {
 	public abstract readonly token: TToken;
 	public readonly usesInvoke = true as TUsesInvoke;
+
+	public describeConsumers?(
+		context: MetadataInitializerContext<TToken>,
+	): readonly ConsumerMetadata[];
 
 	public abstract initialize(
 		context: TUsesInvoke extends true
