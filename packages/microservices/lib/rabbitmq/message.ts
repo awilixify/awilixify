@@ -91,15 +91,23 @@ type MessageDefinitionConstraints<
 		: unknown
 	: unknown);
 
+export function resolveRabbitExchangeOptions(options?: Options.AssertExchange) {
+	return {
+		...options,
+		autoDelete: options?.autoDelete ?? false,
+		durable: options?.durable ?? true,
+	};
+}
+
 export function defineRabbitExchange<const TExchange extends RabbitExchange>(
 	exchange: TExchange,
 ) {
 	RabbitValidator.validateExchange(exchange);
+	const options = resolveRabbitExchangeOptions(exchange.options);
 
 	return Object.freeze({
 		...exchange,
-		// Expose a typed options property even when the inferred input omits it.
-		options: exchange.options,
+		options,
 		defineMessage<
 			const TDefinition extends RabbitMessageDefinition<TExchange["type"]>,
 		>(
@@ -112,7 +120,7 @@ export function defineRabbitExchange<const TExchange extends RabbitExchange>(
 
 			return defineMessage<RabbitBinding>()({
 				...(definition as TDefinition),
-				exchange,
+				exchange: { ...exchange, options },
 				routingKey: definition.routingKey ?? "",
 				transport: RABBITMQ_TRANSPORT,
 			});

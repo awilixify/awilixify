@@ -50,6 +50,18 @@ export class MicroservicesValidator {
 		config: MessagingModuleConfig,
 		transport: string,
 	): void {
+		if (config.clientKey !== undefined)
+			MicroservicesValidator.validateClientKey(config.clientKey);
+
+		if (
+			config.exportInitializer !== undefined &&
+			typeof config.exportInitializer !== "boolean"
+		)
+			throw new ERRORS.InvalidMicroservicesOptionsError(
+				"exportInitializer",
+				"must be a boolean",
+			);
+
 		MicroservicesValidator.validateSubscriptionDefaults(
 			config.subscribeOptions,
 		);

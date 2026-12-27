@@ -119,6 +119,10 @@ Configuration cycles are rejected.
 Configured modules must be imports or global modules, not the root module.
 Keep the root as a plain module that aggregates configured imports.
 
+Ordinary globals are registered first. Configured globals are then resolved and
+registered in the order they appear in `globalModules`, so a configuration
+factory can inject exports from an earlier configured global.
+
 `AsyncDIContext` awaits async local and imported providers before running
 the factory, then awaits its result. Await `AsyncDIContext.create()` to obtain the
 context. Lifecycle hooks run during `context.init()`, not configuration.

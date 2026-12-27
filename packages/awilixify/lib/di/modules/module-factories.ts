@@ -22,8 +22,11 @@ export function forwardRef<T extends AnyModule>(
 	};
 }
 
-type FactoryDeps<T> = (T extends { deps: infer Deps } ? Deps : T) &
-	NormalizeGlobalDependencies<GlobalDependencies>;
+type FactoryDeps<
+	T,
+	Deps = (T extends { deps: infer LocalDeps } ? LocalDeps : T) &
+		NormalizeGlobalDependencies<GlobalDependencies>,
+> = Pick<Deps, keyof Deps>;
 
 export function createFactoryProvider<TDeps extends Record<string, any>>() {
 	return <

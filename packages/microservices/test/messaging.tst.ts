@@ -1,8 +1,10 @@
+import { Type } from "@sinclair/typebox";
 import type { AmqpConnectionManager } from "amqp-connection-manager";
 import type { Options } from "amqplib";
 import type { ModuleDef } from "awilixify";
 import { describe, expect, test } from "tstyche";
 import {
+	type ContextOf,
 	createMicroservicesModuleFactory,
 	type MessageConstructor,
 	onMessage,
@@ -17,6 +19,7 @@ import {
 	type RabbitSubscribeOptions,
 	rabbitmq,
 } from "../lib/rabbitmq/index.js";
+import { messageWithSchema } from "../lib/typebox.js";
 
 import {
 	type OrderArchived,
@@ -61,6 +64,24 @@ test("defineMessage preserves payload and binding types", () => {
 	expect(OrderCreated.binding.exchange.type).type.toBe<"topic">();
 	expect(OrderCreated.binding.routingKey).type.toBe<"orders.created">();
 	expect(message.binding).type.toBe<typeof OrderCreated.binding>();
+});
+
+test("infers the payload without widening the RabbitMQ binding", () => {
+	const schema = Type.Object({ id: Type.String() });
+	const Message = messageWithSchema(
+		schema,
+		OrdersExchange.defineMessage({
+			routingKey: "orders.updated",
+			queue: "order-updates",
+		}),
+	);
+
+	expect<PayloadOf<typeof Message>>().type.toBe<{ id: string }>();
+	expect<ContextOf<typeof Message>>().type.toBe<RabbitContext>();
+	expect(Message).type.not.toBeConstructableWith({ id: 1 });
+	expect(Message.binding.routingKey).type.toBe<"orders.updated">();
+	expect(Message.schema).type.toBe<typeof schema>();
+	expect(onMessage<typeof Message>).type.toBeCallableWith(Message);
 });
 
 describe("publish", () => {
@@ -275,6 +296,26 @@ test("exposes the native connection through the custom client key", () => {
 	expect<AnalyticsDeps>().type.not.toHaveProperty("messaging");
 });
 
+test("a feature client key overrides the factory key and keeps its message types", () => {
+	const Analytics = createMicroservicesModuleFactory({
+		adapter: rabbitmq({ urls: ["amqp://analytics"] }),
+		clientKey: "analyticsMessaging",
+	});
+	const orders = Analytics({
+		clientKey: "ordersClient",
+		exportInitializer: false,
+		publishable: { OrderCreated },
+		consumable: [],
+	});
+	type Deps = ModuleDef<{ imports: [typeof orders] }>["deps"];
+
+	expect(orders.exports).type.toBe<["ordersClient"]>();
+	expect<Deps>().type.not.toHaveProperty("analyticsMessaging");
+	expect<Deps["ordersClient"]["messages"]["OrderCreated"]>().type.toBe<
+		typeof OrderCreated
+	>();
+});
+
 test("adapter and registered messages determine module configuration types", () => {
 	type AllowedConfig = Parameters<typeof RabbitMqModule>[0];
 	expect<AllowedConfig["publishable"]>().type.toBe<
@@ -328,9 +369,32 @@ test("topic definitions expose native options and require routingKey", () => {
 			transport?: never;
 		}
 	>();
-	expect(OrdersExchange.options).type.toBe<
-		Options.AssertExchange | undefined
-	>();
+	expect(
+		OrdersExchange.options,
+	).type.toBeAssignableTo<Options.AssertExchange>();
+	expect(OrdersExchange.options.autoDelete).type.toBe<boolean>();
+	expect(OrdersExchange.options.durable).type.toBe<boolean>();
+});
+
+test("operation ID overrides only accept subscribed message types", () => {
+	const messages = [OrderCreated, OrderCancelled] as const;
+	const options = {
+		queueName: "billing.orders",
+		operationIds: [[OrderCancelled, "publishOrderCancelled"]],
+	} as const;
+	const invalidOptions = {
+		queueName: "billing.orders",
+		operationIds: [[OrderUpdated, "publishOrderUpdated"]],
+	} as const;
+
+	onMessage(messages, options);
+	onMessage(messages, { ...options, pattern: "orders.#" });
+
+	expect(onMessage).type.not.toBeCallableWith(messages, invalidOptions);
+	expect(onMessage).type.not.toBeCallableWith(messages, {
+		...invalidOptions,
+		pattern: "orders.#",
+	} as const);
 });
 
 declare function methodContext<T, Method extends (...args: any[]) => unknown>(

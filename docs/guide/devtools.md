@@ -84,6 +84,28 @@ providers, controllers, and decorated entrypoints. The package then listens on
 
 ### Configuration
 
+If devtools options come from DI, wrap `DevtoolsModule` with `configureModule`
+and put the wrapper in `globalModules`:
+
+```ts
+import { DevtoolsModule } from "@awilixify/devtools";
+import { configureModule } from "awilixify";
+import { ConfigModule } from "./config.module.js";
+
+const ConfiguredDevtoolsModule = configureModule({
+  imports: [ConfigModule],
+  inject: ["rootConfig"],
+  useFactory: (config) => DevtoolsModule({
+    serviceName: config.get("serviceName"),
+    port: config.get("devtoolsPort"),
+  }),
+});
+```
+
+Modules registered before configured devtools attaches still appear in the
+module graph, but their providers and controllers are not instrumented for
+tracing.
+
 ```ts
 DevtoolsModule({
   serviceName: "orders",
@@ -204,38 +226,17 @@ When several targets are configured, the UI merges their graphs. Awilixify can
 then connect an outgoing operation in one application to the owning entrypoint
 or message consumer in another application.
 
-The connection is explicit rather than guessed from URLs or queue names. Mark
-outgoing HTTP or messaging calls with `callsOperation`, and mark message
-publication with `publishesOperation`:
+DevTools finds inline calls such as `this.httpClient.fetch(new this.httpClient.requests.createReservation(input))`,
+`this.rabbitMq.publish(new this.rabbitMq.messages.ReserveInventory(input))`,
+and `this.eventEmitter.emit(new this.eventEmitter.events.OrderPlaced(input))` in
+application source. It pairs each caller with a registered consumer by ID.
+HTTP IDs use the target service name and OpenAPI operation ID. RabbitMQ IDs
+use the broker connection and message binding. Local event IDs identify the
+configured bus and event contract.
 
-```ts
-import { callsOperation, publishesOperation } from "awilixify";
-
-const CreateReservation = {
-  serviceName: "warehouse",
-  operationId: "createReservation",
-  transport: "http",
-} as const;
-
-class WarehouseClient {
-  @callsOperation(CreateReservation)
-  createReservation(input: unknown) {
-    // Call the Warehouse API.
-  }
-}
-
-class ReservationsService {
-  @publishesOperation({ type: "reservation-created.v1" })
-  publishReservationCreated() {
-    // Publish the message.
-  }
-}
-```
-
-The service name and HTTP operation ID or messaging type provide the stable
-join key. With the relevant services loaded as UI targets, the graph can draw
-HTTP calls, messaging calls, and publisher-to-subscriber relationships across
-application boundaries.
+Both services must be configured as UI targets for cross-application edges.
+The calls don't have to run for edges to appear. Calls made through aliases,
+raw HTTP requests, and other dynamic call shapes aren't inferred.
 
 ### Impact of Changed Files
 
@@ -344,14 +345,3 @@ a failed downstream service, distinguish thrown errors from returned failures,
 identify duplicate calls, and verify a fix with before-and-after traces. Review
 the trace first and share only the fields needed for diagnosis, because traces
 can contain application data.
-
-Awilixify provides a trace-debugging skill for Codex and Claude Code through
-`@awilixify/cli`:
-
-```sh
-npx @awilixify/cli devtools init-ai
-```
-
-The installed skill discovers configured DevTools targets, reproduces the
-reported request, correlates service traces, maps the first divergent span to
-source, and uses a fresh trace to verify the fix.

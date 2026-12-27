@@ -9,6 +9,14 @@
 				"entry": ["docs/.vitepress/config.ts", "docs/.vitepress/theme/index.ts"]
 			}
 		},
+		"packages/asyncapi": {
+			"entry": ["index.ts"],
+			"project": ["lib/**/*.ts", "test/**/*.ts"],
+			"ignoreExportsUsedInFile": true,
+			"vitest": {
+				"config": ["vitest.config.mts"]
+			}
+		},
 		"packages/awilixify": {
 			"project": ["lib/**/*.ts"],
 			"vitest": {
@@ -100,7 +108,7 @@
 			}
 		},
 		"packages/microservices": {
-			"entry": ["index.ts", "lib/rabbitmq/index.ts"],
+			"entry": ["index.ts", "lib/rabbitmq/index.ts", "lib/typebox.ts"],
 			"project": ["lib/**/*.ts"],
 			"ignoreExportsUsedInFile": true,
 			"vitest": {

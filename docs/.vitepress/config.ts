@@ -129,7 +129,8 @@ export default defineConfig({
 			transformerTwoslash({
 				tsconfigPath: "./docs/.vitepress/tsconfig.twoslash.json",
 				twoslashOptions: {
-					// Use the libraries for Twoslash's JS compiler, not the root TS 7 CLI.
+					// VitePress uses the synchronous Twoslash API, which needs the JS compiler.
+					tsModule: twoslashRequire("typescript"),
 					tsLibDirectory: dirname(twoslashRequire.resolve("typescript")),
 					extraFiles: {
 						"/node_modules/awilixify/index.d.ts": `

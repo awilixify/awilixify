@@ -19,6 +19,10 @@
 		"./rabbitmq": {
 			"types": "./dist/lib/rabbitmq/index.d.ts",
 			"import": "./dist/lib/rabbitmq/index.js"
+		},
+		"./typebox": {
+			"types": "./dist/lib/typebox.d.ts",
+			"import": "./dist/lib/typebox.js"
 		}
 	},
 	"files": [
@@ -55,11 +59,15 @@
 		"typescript"
 	],
 	"peerDependencies": {
+		"@sinclair/typebox": "^0.34.15",
 		"awilixify": "^3.7.2",
 		"amqp-connection-manager": "^5.0.0",
 		"amqplib": "^2.0.1"
 	},
 	"peerDependenciesMeta": {
+		"@sinclair/typebox": {
+			"optional": true
+		},
 		"amqp-connection-manager": {
 			"optional": true
 		},
@@ -68,6 +76,7 @@
 		}
 	},
 	"devDependencies": {
+		"@sinclair/typebox": "^0.34.15",
 		"amqp-connection-manager": "^5.0.0",
 		"amqplib": "^2.0.1",
 		"awilixify": "^3.7.2"

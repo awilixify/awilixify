@@ -24,6 +24,7 @@ export type MessageConstructor<TTransport extends string = string> = {
 		readonly binding: MessageBinding & { readonly transport: TTransport };
 	};
 	readonly binding: MessageBinding & { readonly transport: TTransport };
+	readonly schema?: Readonly<Record<string, unknown>>;
 };
 
 export function defineMessage<

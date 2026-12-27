@@ -1,0 +1,53 @@
+{
+	"name": "@awilixify/asyncapi",
+	"version": "0.1.0",
+	"description": "AsyncAPI integration for Awilixify.",
+	"type": "module",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js"
+		}
+	},
+	"files": [
+		"dist",
+		"README.md",
+		"LICENSE"
+	],
+	"engines": {
+		"node": ">=22"
+	},
+	"scripts": {
+		"build": "tsc -p tsconfig.build.json",
+		"build:release": "npm run lint && npm run check-types && npm test && npm run build",
+		"check-types": "tsc --noEmit",
+		"lint": "biome check index.ts lib test",
+		"test": "vitest run",
+		"prepack": "npm run build:release"
+	},
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/awilixify/awilixify.git",
+		"directory": "packages/asyncapi"
+	},
+	"license": "MIT",
+	"sideEffects": false,
+	"publishConfig": {
+		"access": "public"
+	},
+	"peerDependencies": {
+		"@asyncapi/react-component": "^3.3.6",
+		"awilixify": "^3.7.2"
+	},
+	"peerDependenciesMeta": {
+		"@asyncapi/react-component": {
+			"optional": true
+		}
+	},
+	"dependencies": {
+		"@asyncapi/parser": "^3.6.0"
+	},
+	"devDependencies": {
+		"awilixify": "^3.7.2"
+	}
+}

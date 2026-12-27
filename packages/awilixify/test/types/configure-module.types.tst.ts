@@ -120,6 +120,26 @@ describe("configureModule types", () => {
 		});
 	});
 
+	it("infers factory dependencies from both local and global interfaces", () => {
+		interface LocalDeps {
+			count: number;
+		}
+
+		const provider = createFactoryProvider<{ deps: LocalDeps }>();
+		provider({
+			inject: ["count", "globalConfig"],
+			useFactory: (count, config) => {
+				expect(count).type.toBe<number>();
+				expect(config).type.toBe<ConfigService>();
+				return { count, host: config.getHost() };
+			},
+		});
+		expect(provider).type.not.toBeCallableWith({
+			inject: ["missing"],
+			useFactory: () => ({}),
+		});
+	});
+
 	it("infers local factories from imported exports and other local providers", () => {
 		const settingsProvider =
 			createFactoryProvider<
