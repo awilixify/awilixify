@@ -51,10 +51,10 @@
 	},
 	"peerDependencies": {
 		"awilix": ">=9.0.0",
-		"awilixify": ">=3.2.2"
+		"awilixify": "^3.7.2"
 	},
 	"devDependencies": {
-		"awilixify": "^3.2.2"
+		"awilixify": "^3.7.2"
 	},
 	"publishConfig": {
 		"access": "public"

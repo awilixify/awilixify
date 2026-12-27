@@ -55,7 +55,7 @@
 		"typescript"
 	],
 	"peerDependencies": {
-		"awilixify": "^3.5.2",
+		"awilixify": "^3.7.2",
 		"amqp-connection-manager": "^5.0.0",
 		"amqplib": "^2.0.1"
 	},
@@ -70,6 +70,6 @@
 	"devDependencies": {
 		"amqp-connection-manager": "^5.0.0",
 		"amqplib": "^2.0.1",
-		"awilixify": "^3.5.2"
+		"awilixify": "^3.7.2"
 	}
 }

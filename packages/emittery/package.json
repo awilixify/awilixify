@@ -43,11 +43,11 @@
 		"prepack": "npm run build:release"
 	},
 	"peerDependencies": {
-		"awilixify": "^3.4.0"
+		"awilixify": "^3.7.2"
 	},
 	"devDependencies": {
 		"awilix": "^13.0.0",
-		"awilixify": "^3.4.0",
+		"awilixify": "^3.7.2",
 		"@sinclair/typebox": "^0.34.15"
 	},
 	"keywords": [
