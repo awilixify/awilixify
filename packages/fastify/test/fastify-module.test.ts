@@ -9,7 +9,7 @@ import {
 	POST,
 	schema,
 } from "awilixify/http";
-import Fastify, { type FastifyReply } from "fastify";
+import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	createErrorMapper,
@@ -154,41 +154,54 @@ describe("Fastify module", () => {
 		expect(invoke).not.toHaveBeenCalled();
 	});
 
-	it("forwards request and response schemas to Fastify", async () => {
-		class Controller {
-			@POST("/validated")
-			@schema({
-				body: {
-					type: "object",
-					required: ["name"],
-					properties: { name: { type: "string" } },
-				},
-				response: {
-					200: { type: "object", properties: { public: { type: "boolean" } } },
-				},
-			})
-			handle() {
-				return { public: true, secret: "must not leak" };
+	it.each([undefined, "stableOperationId"])(
+		"forwards request and response schemas to Fastify (operation ID override: %s)",
+		async (operationId) => {
+			const registeredSchema = vi.fn();
+			class Controller {
+				@POST("/validated")
+				@schema({
+					...(operationId && { operationId }),
+					body: {
+						type: "object",
+						required: ["name"],
+						properties: { name: { type: "string" } },
+					},
+					response: {
+						200: {
+							type: "object",
+							properties: { public: { type: "boolean" } },
+						},
+					},
+				})
+				handle(request: FastifyRequest) {
+					registeredSchema(request.routeOptions.schema);
+
+					return { public: true, secret: "must not leak" };
+				}
 			}
-		}
 
-		const { fastifyInstance } = await setup(Controller);
+			const { fastifyInstance } = await setup(Controller);
 
-		const invalid = await fastifyInstance.inject({
-			method: "POST",
-			url: "/validated",
-			payload: {},
-		});
+			const invalid = await fastifyInstance.inject({
+				method: "POST",
+				url: "/validated",
+				payload: {},
+			});
 
-		expect(invalid.statusCode).toBe(400);
-		expect(invalid.json().code).toBe("FST_ERR_VALIDATION");
-		const valid = await fastifyInstance.inject({
-			method: "POST",
-			url: "/validated",
-			payload: { name: "Ada" },
-		});
-		expect(valid.json()).toEqual({ public: true });
-	});
+			expect(invalid.statusCode).toBe(400);
+			expect(invalid.json().code).toBe("FST_ERR_VALIDATION");
+			const valid = await fastifyInstance.inject({
+				method: "POST",
+				url: "/validated",
+				payload: { name: "Ada" },
+			});
+			expect(valid.json()).toEqual({ public: true });
+			expect(registeredSchema).toHaveBeenCalledWith(
+				expect.objectContaining({ operationId: operationId ?? "handle" }),
+			);
+		},
+	);
 
 	it("maps before and after middleware to Fastify hooks", async () => {
 		const calls: string[] = [];

@@ -7,7 +7,7 @@ import {
 	HTTP_DECORATOR_STATE_TOKEN,
 	rollUpHttpDecoratorState,
 } from "awilixify/http";
-import type { FastifyReply, FastifyRequest, FastifySchema } from "fastify";
+import type { FastifyReply, FastifyRequest } from "fastify";
 import type { Deps } from "./fastify.module.js";
 import { FASTIFY_ROUTE_STATE_TOKEN } from "./fastify-route.decorators.js";
 
@@ -52,7 +52,10 @@ export class FastifyInitializer extends Initializer<
 					url,
 					config: routeState?.config,
 					constraints: routeState?.constraints,
-					schema: state.schema as FastifySchema,
+					schema: {
+						...state.schema,
+						operationId: state.schema.operationId ?? String(context.methodName),
+					},
 					preHandler: state.beforeMiddleware,
 					onSend: state.afterMiddleware,
 					handler,
